@@ -22,7 +22,7 @@ BIP 370 introduced a *Constructor* role, which allows signaling that the inputs 
 
 Bitcoin Core implements a [`joinpsbts`](https://bitcoincore.org/en/doc/32.0.0/rpc/rawtransactions/joinpsbts/) RPC command that allows merging PSBTs, so long as their input sets are disjoint.
 
-`joinpsbts` is not idempotent with respect to inputs as joining an identical PSBT will include the same inputs and will fail closed. It is also not indompotent with outputs but unfortunately does not fail closed, potentially leading to overspending.
+`joinpsbts` is not idempotent with respect to inputs as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with outputs but unfortunately does not fail closed, potentially leading to overspending.
 
 `joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas that join the same PSBTs in a different order end up with different copies. A deterministic sort would fix both associative and commutative properties, but it doesn't fix output idempotence. Without a unique identifier for each output, a joiner can't tell a duplicate output apart from a second, identical one.
 
