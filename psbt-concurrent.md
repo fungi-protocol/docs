@@ -6,7 +6,7 @@ This document extends BIP 370 with new PSBT fields and rules for constructing tr
 
 ## Motivation
 
-In a distributed system, it is easier to deliver messages without guaranteeing the order of delivery is consistent across nodes. To build a transaction, participants need to agree on which inputs it spends, which outputs it creates, and how those inputs and outputs are ordered. They don't need to agree on the order in which those inputs and outputs were added.
+In a distributed system, it is easier to deliver messages without guaranteeing that the order of delivery is consistent across nodes. To build a transaction, participants need to agree on which inputs it spends, which outputs it creates, and how those inputs and outputs are ordered. They don't need to agree on the order in which those inputs and outputs were added.
 
 ## Background
 
@@ -16,7 +16,7 @@ BIP 174 defines *Combiner* functionality. Its purpose is to integrate informatio
 
 ### BIP 370 Constructor
 
-BIP 370 introduced a *Constructor* role, which allows signaling that the inputs or outputs of a PSBT are modifiable. Arbitrary mutation of the inputs and outputs is then allowed, but this assumes such state updates are done sequentially. The Combiner role is mostly unchanged in BIP 370. BIP 174 only allows combining PSBTs with the same unique identifier, which constrains it to PSBTs which spend the same inputs and create the same outputs in the same order. This facilitates aggregating signatures from multiple parties in any order, but has limited usefulness during the construction of the PSBT.
+BIP 370 introduced a *Constructor* role, which allows signaling that the inputs or outputs of a PSBT are modifiable. Arbitrary mutation of the inputs and outputs is then allowed, but this assumes such state updates are done sequentially. The Combiner role is mostly unchanged in BIP 370. BIP 174 only allows combining PSBTs with the same unique identifier, which constrains it to PSBTs that spend the same inputs and create the same outputs in the same order. This facilitates aggregating signatures from multiple parties in any order, but has limited usefulness during the construction of the PSBT.
 
 ### `joinpsbts`
 
@@ -40,7 +40,7 @@ The new field types for distributed PSBT construction are as follows:
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
 | Transaction Unordered Flag | `PSBT_GLOBAL_TX_UNORDERED = TBD` | None | No key data | `<8-bit uint>` | If present, MUST be set to `0x03` [^tx-unordered] to indicate inputs and outputs are unordered. |
-| Sort Seed | `PSBT_GLOBAL_SESSION_ID = TBD` | None | No key data | `<bytes globalseed>` | Random identifier used to identify a transaction construction session. Used to derive deterministic sort keys when explicit per-map sort keys are absent. This field is mandatory. |
+| Session Identifier | `PSBT_GLOBAL_SESSION_ID = TBD` | None | No key data | `<bytes session id>` | 16 to 32 bytes of uniform randomness identifying a transaction construction session. Used to derive deterministic sort keys when explicit per-map sort keys are absent. This field is mandatory. |
 | Deterministic Sort Flag | `PSBT_GLOBAL_SORT_KEY_DERIVATION = TBD` | None | No key data | `<8-bit uint>` | A value of `0x01` indicates all sort keys MUST be deterministically derived. A value of `0x00` indicates only explicit sort keys are allowed and `PSBT_GLOBAL_SESSION_ID` is ignored. If absent, missing explicit sort keys are derived. |
 
 ### New per-input types
@@ -115,11 +115,11 @@ Outputs with an identical `PSBT_OUT_SCRIPT` MAY be merged deterministically by a
 
 Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to the shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
 
-For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and/or derived sort fields for inputs and outputs respectively, which MAY include 16-32 bytes of arbitrary data, used as a sort key for lexicographical sorting. Sort keys MUST always be unique.
+For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and/or derived sort fields for inputs and outputs respectively, which MUST be 16 to 32 bytes of arbitrary data, used as a sort key for lexicographical sorting. Sort keys MUST always be unique.
 
 `PSBT_GLOBAL_TX_UNORDERED` SHOULD NOT be cleared until every input and output has a sort key, explicit or derived, and the inputs and outputs have been sorted.
 
-At sorting time, every input and output MUST have a sort key defined. There are three possibilities[^why-three]: all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.[^derived-sort-keys]
+At sorting time, every input and output MUST have a sort key defined. There are three possibilities:[^why-three] all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.[^derived-sort-keys]
 
 | Explicit sort keys | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x00` | `PSBT_GLOBAL_SORT_KEY_DERIVATION` omitted | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x01` |
 | --- | --- | --- | --- |
@@ -139,7 +139,7 @@ If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input an
 
 ##### Derivation rules
 
-We define an intermediate variable `SORT_SEED` as a the `PSBT_GLOBAL_SESSION_ID` concatonated with 16 bytes of optional auxiliary randomness.[^aux-randomness]
+We define an intermediate variable `SORT_SEED` as the `PSBT_GLOBAL_SESSION_ID` concatenated with 16 bytes of optional auxiliary randomness.[^aux-randomness]
 
 Sort keys are derived as:
 
@@ -165,12 +165,12 @@ The unique identifier MUST be computed as a BIP 340-style tagged hash, with the 
 3. a tagged hash of the `PSBT_OUT_UNIQUE_ID` of each output, in sorted order
 
 ```python
-def unique_id(psbt, session_context=bytes(32)):
-    sorted_psbt = sort(psbt, seed=b"")
+def unique_id(psbt, aux_randomess):
+    sorted_psbt = sort(psbt, aux_randomness)
     return tagged_hash(
         "ConcurrentPSBTUnordered",
         sorted_psbt.bip370_unique_id()
-        + session_context
+        + psbt.session_id
         + b"".join(tagged_hash("ConcurrentPSBTOutputID", out.unique_id) for out in sorted_psbt.outputs),
     )
 ```
@@ -179,13 +179,13 @@ The tag keeps the ID of an unordered PSBT distinct from the ID of an ordered PSB
 
 ### Divergence and SIGHASH flags
 
-Signers MUST sign only using `SIGHASH_ALL`, or `SIGHASH_DEFAULT` for taproot inputs.[^sighash-all]
+Signers MUST set `PSBT_IN_SIGHASH_TYPE` to `0x00` to indicate they are signing only with `SIGHASH_ALL`, or `SIGHASH_DEFAULT` for Taproot inputs.[^sighash-all]
 
 If a signer uses `SIGHASH_ANYONECANPAY` or `SIGHASH_NONE`, the signature stays valid for a family of transactions that do not have the same effects.
 
 That at least makes the transaction ID malleable, so it cannot be used with any protocol that needs pre-signed descendant transactions.
 
-Those transactions can also differ enough in what they spend or pay that funds can be lost, not only because someone is cheating, but even because a contribution was left out. `SIGHASH_ALL` commits to the full output list, so a signature cannot authorize a transaction the signer did not intend.
+Those transactions can also differ enough in what they spend or pay that funds can be lost, not only through cheating but also because a contribution was left out. `SIGHASH_ALL` commits to the full output list, so a signature cannot authorize a transaction the signer did not intend.
 
 ## Backward Compatibility
 
@@ -195,7 +195,7 @@ Existing software can parse and preserve the new fields as [BIP 174 requires](ht
 
 Clients convert to BIP 174 by carrying the new fields as proprietary fields, then following the BIP 370 conversion. Convert a BIP 174 PSBT to BIP 370 before sorting or applying the strict Combiner.
 
-While `PSBT_GLOBAL_TX_UNORDERED` is set, PSBTs MUST be combined only by a strict Combiner, not the BIP 174 Combiner. Once `PSBT_GLOBAL_TX_UNORDERED` is cleared the PSBT is semantically the same as a BIP 370 or BIP 174 PSBT. The new fields need not be retained.
+While `PSBT_GLOBAL_TX_UNORDERED` is set, PSBTs MUST be combined only by a strict Combiner, not the BIP 174 Combiner. Once `PSBT_GLOBAL_TX_UNORDERED` is cleared, the PSBT is semantically the same as a BIP 370 or BIP 174 PSBT. The new fields need not be retained.
 
 For BIP 174, input unique IDs may be extracted from the unsigned transaction in the global map. For BIP 370, they may be extracted from the input map (`PSBT_IN_PREVIOUS_TXID` and `PSBT_IN_OUTPUT_INDEX`). However, output unique IDs MUST NOT be derived from the output maps (`PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`).
 
@@ -219,13 +219,13 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^shuffle]: Skipping the shuffle leaks the sequence of actions that built the transaction. An unordered transaction has the same meaning after a shuffle, and the shuffle prevents later steps from relying on the incidental order.
 
-[^variable-size]: 16 Byte IDs provide collision and second preimage resistance however, an additional 16 Bytes is reserved for stateless signers may need to provide additional authentication (i.e constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
+[^variable-size]: 16-byte IDs provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
 [^aux-randomness]: At sort time, protocols may need to commit to a protocol transcript or something similar.
 
 <!-- [^sort-deterministic]: Why is `PSBT_GLOBAL_SORT_KEY_DERIVATION` needed in addition to `PSBT_GLOBAL_SESSION_ID`? A *Creator* that will enforce derived sort keys, but does not have a seed yet, SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION`. If the seed is supplied later, the *Creator* SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x01` and leave `PSBT_GLOBAL_SESSION_ID` unset. Each replica then supplies `PSBT_GLOBAL_SESSION_ID` locally at sort time, as a commitment to the protocol transcript or something similar. Otherwise the *Creator* SHOULD initialize `PSBT_GLOBAL_SESSION_ID` with sufficient randomness so that some order can always be determined, or set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x00` to require explicit sort keys. -->
 
-[^why-three]Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
+[^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
 
 [^derived-sort-keys]: Derived sort keys need not be written into the PSBT. Derive them, sort, and discard them.
 
