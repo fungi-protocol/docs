@@ -40,8 +40,8 @@ The new field types for distributed PSBT construction are as follows:
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
 | Transaction Unordered Flag | `PSBT_GLOBAL_TX_UNORDERED = TBD` | None | No key data | `<8-bit uint>` | If present, MUST be set to `0x03` [^tx-unordered] to indicate inputs and outputs are unordered. |
-| Sort Seed | `PSBT_GLOBAL_SORT_SEED = TBD` | None | No key data | `<bytes globalseed>` | Random seed used to derive deterministic sort keys when explicit per-map sort keys are absent. |
-| Deterministic Sort Flag | `PSBT_GLOBAL_SORT_KEY_DERIVATION = TBD` | None | No key data | `<8-bit uint>` | A value of `0x01` indicates all sort keys MUST be deterministically derived. A value of `0x00` indicates only explicit sort keys are allowed and `PSBT_GLOBAL_SORT_SEED` is disallowed. If absent, missing explicit sort keys are derived. At the time of sorting, either every input and output MUST have an explicit sort key, or `PSBT_GLOBAL_SORT_SEED` MUST be set and sort key derivation allowed or required. |
+| Sort Seed | `PSBT_GLOBAL_SESSION_ID = TBD` | None | No key data | `<bytes globalseed>` | Random identifier used to identify a transaction construction session. Used to derive deterministic sort keys when explicit per-map sort keys are absent. This field is mandatory. |
+| Deterministic Sort Flag | `PSBT_GLOBAL_SORT_KEY_DERIVATION = TBD` | None | No key data | `<8-bit uint>` | A value of `0x01` indicates all sort keys MUST be deterministically derived. A value of `0x00` indicates only explicit sort keys are allowed and `PSBT_GLOBAL_SESSION_ID` is ignored. If absent, missing explicit sort keys are derived. |
 
 ### New per-input types
 
@@ -105,7 +105,7 @@ Inputs are identified by their outpoint, i.e. the tuple of their `PSBT_IN_PREVIO
 
 #### Unique identifiers for outputs
 
-Outputs are identified by a new `PSBT_OUT_UNIQUE_ID` field, which MUST be 16 bytes of uniform randomness.
+Outputs are identified by a new `PSBT_OUT_UNIQUE_ID` field, which MUST be 16 to 32 bytes of uniform randomness.[^variable-size]
 
 This ensures that repeated addition of the same output is idempotent, and that if two replicas both attempt to add an identical output (same `PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`), it will still result in two copies of the output as intended. This is important because a transaction with only a single copy will appear correct but end up losing the value of all missing copies to mining fees.
 
@@ -115,50 +115,54 @@ Outputs with an identical `PSBT_OUT_SCRIPT` MAY be merged deterministically by a
 
 Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to the shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
 
-For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and/or derived sort fields for inputs and outputs respectively, which MAY include up to 32 bytes of arbitrary data, used as a sort key for lexicographical sorting. Sort keys MUST always be unique.
+For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and/or derived sort fields for inputs and outputs respectively, which MAY include 16-32 bytes of arbitrary data, used as a sort key for lexicographical sorting. Sort keys MUST always be unique.
 
 `PSBT_GLOBAL_TX_UNORDERED` SHOULD NOT be cleared until every input and output has a sort key, explicit or derived, and the inputs and outputs have been sorted.
 
-At sorting time, every input and output MUST have a sort key defined. There are three possibilities: all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. If any keys must be derived, then `PSBT_GLOBAL_SORT_SEED` MUST be set.[^sort-deterministic][^derived-sort-keys]
+At sorting time, every input and output MUST have a sort key defined. There are three possibilities[^why-three]: all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.[^derived-sort-keys]
 
 | Explicit sort keys | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x00` | `PSBT_GLOBAL_SORT_KEY_DERIVATION` omitted | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x01` |
 | --- | --- | --- | --- |
-| none | INVALID | `PSBT_GLOBAL_SORT_SEED` MUST be set. Derive every sort key. | `PSBT_GLOBAL_SORT_SEED` MUST be set. Derive every sort key. |
-| some but not all | INVALID | `PSBT_GLOBAL_SORT_SEED` MUST be set. Derive missing sort keys. | INVALID |
-| every input and output | `PSBT_GLOBAL_SORT_SEED` MUST NOT be set. Use the explicit keys. | No sort keys are derived. Use the explicit sort keys. | INVALID |
+| none | INVALID | Derive every sort key. | Derive every sort key. |
+| some but not all | INVALID | Derive missing sort keys. | INVALID |
+| every input and output | Use the explicit keys. | No sort keys are derived. Use the explicit sort keys. | INVALID |
 
 #### Explicit sort keys
 
-If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x00`, every input and output MUST have an explicit sort key, and `PSBT_GLOBAL_SORT_SEED` MUST NOT be set.[^explicit-sort-keys]
+If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x00`, every input and output MUST have an explicit sort key.[^explicit-sort-keys]
 
-#### Derived sort keys generated from global sort seed
+#### Derived sort keys
 
-If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)) using the `PSBT_GLOBAL_SORT_SEED`. `PSBT_GLOBAL_SORT_SEED` MAY be left unset until sorting, but MUST be set at the time of sorting and contain at least 128 bits of randomness.
+If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)).
+
+<!-- `PSBT_GLOBAL_SORT_SEED` MAY be left unset until sorting, but MUST be set at the time of sorting and contain at least 128 bits of randomness. -->
 
 ##### Derivation rules
 
+We define an intermediate variable `SORT_SEED` as a the `PSBT_GLOBAL_SESSION_ID` concatonated with 16 bytes of optional auxiliary randomness.[^aux-randomness]
+
 Sort keys are derived as:
 
-- `PSBT_IN_SORT_KEY` as `H_s(PSBT_GLOBAL_SORT_SEED || PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
-- `PSBT_OUT_SORT_KEY` as `H_s(PSBT_GLOBAL_SORT_SEED || PSBT_OUT_UNIQUE_ID)`
+- `PSBT_IN_SORT_KEY` as `H_s(SORT_SEED || PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
+- `PSBT_OUT_SORT_KEY` as `H_s(SORT_SEED || PSBT_OUT_UNIQUE_ID)`
 
-where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDeterministicOrdering`.
+where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDerivedSorting`.
 
 #### Mixed
 
-If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is omitted, explicit sort keys are used where present and every missing sort key is derived.[^mixed-mode] If any input or output is missing an explicit sort key, `PSBT_GLOBAL_SORT_SEED` MUST be set at the time of sorting. If every input and output has an explicit sort key, no sort keys are derived.
+If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is omitted, explicit sort keys are used where present and every missing sort key is derived.[^mixed-mode]
 
 ### Unique Identifier
 
-BIP 370 defines a [unique identifier](https://github.com/bitcoin/bips/blob/master/bip-0370.mediawiki#user-content-Unique_Identification) for a version 2 PSBT. This section extends it to unordered PSBTs. This ID identifies the current state of the PSBT, letting replicas check whether their copies agree. Two unordered PSBTs have the same unique identifier if and only if they spend the same inputs, create the same outputs with the same `PSBT_OUT_UNIQUE_ID` values, have the same transaction version and locktime, and were given the same session context. Input and output order is ignored, as are sequence numbers, which BIP 370 also excludes.
+BIP 370 defines a [unique identifier](https://github.com/bitcoin/bips/blob/master/bip-0370.mediawiki#user-content-Unique_Identification) for a version 2 PSBT. This section extends it to unordered PSBTs. This ID identifies the current state of the PSBT, letting replicas check whether their copies agree. Two unordered PSBTs have the same unique identifier if and only if they spend the same inputs, create the same outputs with the same `PSBT_OUT_UNIQUE_ID` values, have the same transaction version and locktime, and have the same session id. Input and output order is ignored, as are sequence numbers, which BIP 370 also excludes.
 
-For unordered transactions (i.e. `PSBT_GLOBAL_TX_UNORDERED` is set), the `PSBT_GLOBAL_SORT_SEED`, `PSBT_GLOBAL_SORT_KEY_DERIVATION`, `PSBT_IN_SORT_KEY`, and `PSBT_OUT_SORT_KEY` fields are ignored. Inputs and outputs [derive](#derivation-rules) their sort keys using an empty seed and are sorted.
+Inputs and outputs [derive](#derivation-rules) their sort keys using the `SORT_SEED` and are sorted.
 
 The unique identifier MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTUnordered`, of the concatenation of:
 
 1. the BIP 370 unique ID of the sorted transaction
-2. 32 bytes of session context, all zeros if unused[^session-id]
-3. the 16-byte `PSBT_OUT_UNIQUE_ID` of each output, in sorted order
+2. `PSBT_GLOBAL_SESSION_ID`
+3. a tagged hash of the `PSBT_OUT_UNIQUE_ID` of each output, in sorted order
 
 ```python
 def unique_id(psbt, session_context=bytes(32)):
@@ -167,7 +171,7 @@ def unique_id(psbt, session_context=bytes(32)):
         "ConcurrentPSBTUnordered",
         sorted_psbt.bip370_unique_id()
         + session_context
-        + b"".join(out.unique_id for out in sorted_psbt.outputs),
+        + b"".join(tagged_hash("ConcurrentPSBTOutputID", out.unique_id) for out in sorted_psbt.outputs),
     )
 ```
 
@@ -215,20 +219,24 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^shuffle]: Skipping the shuffle leaks the sequence of actions that built the transaction. An unordered transaction has the same meaning after a shuffle, and the shuffle prevents later steps from relying on the incidental order.
 
-[^sort-deterministic]: Why is `PSBT_GLOBAL_SORT_KEY_DERIVATION` needed in addition to `PSBT_GLOBAL_SORT_SEED`? A *Creator* that will enforce consistent ordering with `PSBT_GLOBAL_SORT_SEED`, but does not have a seed yet, SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION`. If the seed is supplied later, the *Creator* SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x01` and leave `PSBT_GLOBAL_SORT_SEED` unset. Each replica then supplies `PSBT_GLOBAL_SORT_SEED` locally at sort time, as a commitment to the protocol transcript or something similar. Otherwise the *Creator* SHOULD initialize `PSBT_GLOBAL_SORT_SEED` with sufficient randomness so that some order can always be determined, or set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x00` to require explicit sort keys. Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
+[^variable-size]: 16 Byte IDs provide collision and second preimage resistance however, an additional 16 Bytes is reserved for stateless signers may need to provide additional authentication (i.e constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
+
+[^aux-randomness]: At sort time, protocols may need to commit to a protocol transcript or something similar.
+
+<!-- [^sort-deterministic]: Why is `PSBT_GLOBAL_SORT_KEY_DERIVATION` needed in addition to `PSBT_GLOBAL_SESSION_ID`? A *Creator* that will enforce derived sort keys, but does not have a seed yet, SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION`. If the seed is supplied later, the *Creator* SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x01` and leave `PSBT_GLOBAL_SESSION_ID` unset. Each replica then supplies `PSBT_GLOBAL_SESSION_ID` locally at sort time, as a commitment to the protocol transcript or something similar. Otherwise the *Creator* SHOULD initialize `PSBT_GLOBAL_SESSION_ID` with sufficient randomness so that some order can always be determined, or set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x00` to require explicit sort keys. -->
+
+[^why-three]Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
 
 [^derived-sort-keys]: Derived sort keys need not be written into the PSBT. Derive them, sort, and discard them.
 
-[^explicit-sort-keys]: Explicit sort keys may fingerprint the client that chose them. Clients SHOULD choose explicit sort keys so that the resulting order does not reveal which software built the transaction or which inputs and outputs belong to the same party. Derived sort keys are unpredictable because `PSBT_GLOBAL_SORT_SEED` must contain at least 128 bits of randomness. Explicit sort keys have no such requirement, and the order they produce is visible in the final transaction. A predictable scheme may be a privacy liability.
+[^explicit-sort-keys]: Explicit sort keys may fingerprint the client that chose them. Clients SHOULD choose explicit sort keys so that the resulting order does not reveal which software built the transaction or which inputs and outputs belong to the same party. Derived sort keys are unpredictable because `PSBT_GLOBAL_SESSION_ID` must contain at least 128 bits of randomness. Explicit sort keys have no such requirement, and the order they produce is visible in the final transaction. A predictable scheme may be a privacy liability.
 
 [^sighash-all]: No known use case needs these flags in a multiparty transaction of three or more parties. Specify a carve-out in a separate document if one appears, for example Kickstarter-style crowdfunding with `SIGHASH_ANYONECANPAY|SIGHASH_ALL` signing.
 
 [^tx-modifiable]: `PSBT_GLOBAL_TX_MODIFIABLE` does not restrict reordering of input or output maps, and MAY stay set after `PSBT_GLOBAL_TX_UNORDERED` is cleared.
 
-[^mixed-mode]: Mixed mode allows clients to fix the relative order of some of their own inputs and outputs with explicit sort keys while the PSBT is merged with other parties' contributions, whose keys are derived from `PSBT_GLOBAL_SORT_SEED`.
+[^mixed-mode]: Mixed mode allows clients to fix the relative order of some of their own inputs and outputs with explicit sort keys while the PSBT is merged with other parties' contributions, whose keys are derived.
 
 [^conflict-ok]: Are there certain keys where it would be acceptable to have conflicting values? Yes (e.g., the leaf hashes of `PSBT_IN_TAP_BIP32_DERIVATION`, which could be merged as a set union); however, the PSBT format forbids multiple entries. Custom join procedures should require BIP extensions and are outside the scope of this BIP.
 
 [^consensus-valid]: The strict Combiner does not guarantee a consensus-valid transaction. For example, two `OP_CLTV`-encumbered coins cannot be spent together if one has a height-based and the other a time-based `nLockTime` constraint. Restricting which inputs and outputs may be added so that every combination is valid is out of scope.
-
-[^session-id]: Applications may want to differentiate between concurrent sessions of the same protocol with the same PSBT fragments.
