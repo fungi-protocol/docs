@@ -165,7 +165,7 @@ The unique identifier MUST be computed as a BIP 340-style tagged hash, with the 
 3. a tagged hash of the `PSBT_OUT_UNIQUE_ID` of each output, in sorted order
 
 ```python
-def unique_id(psbt, aux_randomess):
+def unique_id(psbt, aux_randomness):
     sorted_psbt = sort(psbt, aux_randomness)
     return tagged_hash(
         "ConcurrentPSBTUnordered",
