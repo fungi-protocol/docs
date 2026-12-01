@@ -179,7 +179,7 @@ The tag keeps the ID of an unordered PSBT distinct from the ID of an ordered PSB
 
 ### Divergence and SIGHASH flags
 
-Signers MUST set `PSBT_IN_SIGHASH_TYPE` to `0x00` to indicate they are signing only with `SIGHASH_ALL`, or `SIGHASH_DEFAULT` for Taproot inputs.[^sighash-all]
+Signers MUST set `PSBT_IN_SIGHASH_TYPE` to `0x00` to indicate `SIGHASH_DEFAULT` for Taproot inputs or set to `0x01` to indicate `SIGHASH_ALL` for non-Taproot inputs.[^sighash-all]
 
 If a signer uses `SIGHASH_ANYONECANPAY` or `SIGHASH_NONE`, the signature stays valid for a family of transactions that do not have the same effects.
 
