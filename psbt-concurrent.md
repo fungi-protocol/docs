@@ -139,7 +139,7 @@ If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input an
 
 ##### Derivation rules
 
-We define an intermediate variable `SORT_SEED` as the `PSBT_GLOBAL_SESSION_ID` concatenated with 16 bytes of optional auxiliary randomness.[^aux-randomness]
+We define an intermediate variable `SORT_SEED` as the `PSBT_GLOBAL_SESSION_ID` concatenated with optional additional protocol context.[^protocol-context] How the context is chosen is outside the scope of this document, but every participant in a session MUST use the same context. If there is no additional protocol context, it is the empty string.
 
 Sort keys are derived as:
 
@@ -156,7 +156,7 @@ If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is omitted, explicit sort keys are used whe
 
 BIP 370 defines a [unique identifier](https://github.com/bitcoin/bips/blob/master/bip-0370.mediawiki#user-content-Unique_Identification) for a version 2 PSBT. This section extends it to unordered PSBTs. This identifier captures the current state of the PSBT, letting replicas check whether their copies agree. Two unordered PSBTs have the same unique identifier if and only if they spend the same inputs, create the same outputs with the same `PSBT_OUT_UNIQUE_ID` values, have the same transaction version and locktime, and have the same session identifier. Input and output order is ignored, as are sequence numbers, which BIP 370 also excludes.
 
-Inputs and outputs [derive](#derivation-rules) their sort keys using the `SORT_SEED` and are sorted.
+Inputs and outputs [derive](#derivation-rules) their sort keys using a `SORT_SEED` without additional protocol context, and are sorted.
 
 The unique identifier MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTUnordered`, of the concatenation of:
 
@@ -165,8 +165,8 @@ The unique identifier MUST be computed as a BIP 340-style tagged hash, with the 
 3. for each output, in sorted order, the BIP 340-style tagged hash of its `PSBT_OUT_UNIQUE_ID`, with the tag `ConcurrentPSBTOutputID`
 
 ```python
-def unique_id(psbt, aux_randomness):
-    sorted_psbt = sort(psbt, aux_randomness)
+def unique_id(psbt):
+    sorted_psbt = sort(psbt, protocol_context=b"")
     return tagged_hash(
         "ConcurrentPSBTUnordered",
         sorted_psbt.bip370_unique_id()
@@ -219,7 +219,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^variable-size]: 16-byte identifiers provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
-[^aux-randomness]: At sort time, protocols may need to commit to a protocol transcript or something similar.
+[^protocol-context]: At sort time, protocols may need the order to commit to a protocol transcript or other shared context.
 
 [^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
 
