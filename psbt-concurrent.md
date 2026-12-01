@@ -22,9 +22,9 @@ BIP 370 introduced a *Constructor* role, which allows signaling that the inputs 
 
 Bitcoin Core implements a [`joinpsbts`](https://bitcoincore.org/en/doc/32.0.0/rpc/rawtransactions/joinpsbts/) RPC command that allows merging PSBTs, so long as their input sets are disjoint.
 
-`joinpsbts` is not idempotent with respect to inputs as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with outputs but unfortunately does not fail closed, potentially leading to overspending.
+`joinpsbts` is not idempotent with respect to inputs, as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with respect to outputs but unfortunately does not fail closed, potentially leading to overspending.
 
-`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas that join the same PSBTs in a different order end up with different copies. A deterministic sort would fix both associative and commutative properties, but it doesn't fix output idempotence. Without a unique identifier for each output, a joiner can't tell a duplicate output apart from a second, identical one.
+`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas that join the same PSBTs in a different order end up with different copies. A deterministic sort would make it associative and commutative, but it doesn't fix output idempotence. Without a unique identifier for each output, a joiner can't tell a duplicate output apart from a second, identical one.
 
 ## Specification
 
@@ -84,7 +84,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-A strict Combiner is no longer required to enforce that that the PSBT unique ID is the same, but is instead required to ensure that the unique session ID is the same.
+A strict Combiner is no longer required to enforce that the PSBT unique ID is the same, but is instead required to ensure that the unique session ID is the same.
 
 #### Combining PSBTs
 
@@ -95,7 +95,7 @@ To represent this, we define a global field `PSBT_GLOBAL_TX_UNORDERED`, indicati
 When `PSBT_GLOBAL_TX_UNORDERED` is set, the input and output maps are not distinguished by their index, but instead by a unique identifier defined for each [input](#unique-identifiers-for-inputs) or [output](#unique-identifiers-for-outputs).
 
 Inputs or outputs with identical unique identifiers are merged by combining their key-value pairs with the stricter, idempotent combination [defined above](#strict-combiner). After merging the inputs and outputs that appear in both PSBTs, the strict Combiner additionally keeps the ones that appear in only one of them.
-The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and/or `PSBT_GLOBAL_OUTPUT_COUNT` if combining introduces new inputs and/or outputs.
+The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect any inputs or outputs added by combining.
 
 The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
@@ -209,7 +209,7 @@ Rust implementation: <https://github.com/fungi-protocol/concurrent-psbt/>
 
 ## Open Questions
 
-- Extend BIP 370 or define PSBT version 3? Older clients will parse and preserve the new fields. BIP 174 forbids combining different PSBTs, and the BIP 370 unique ID changes whenever inputs or outputs are added or reordered, so an older Combiner fails rather than producing a transaction with unintended effects. At worst, a signature made before sorting is invalidated. A version 3 PSBT would ensure clients enforce the new rules unambiguously; however, we risk opening the scope more than we need to.
+- Extend BIP 370 or define PSBT version 3? Older clients will parse and preserve the new fields. BIP 174 forbids combining different PSBTs, and the BIP 370 unique ID changes whenever inputs or outputs are added or reordered, so an older Combiner fails rather than producing a transaction with unintended effects. At worst, a signature made before sorting is invalidated. A version 3 PSBT would ensure clients enforce the new rules unambiguously; however, we risk widening the scope more than we need to.
 
 ## Rationale
 
@@ -229,12 +229,12 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^explicit-sort-keys]: Explicit sort keys may fingerprint the client that chose them. Clients SHOULD choose explicit sort keys so that the resulting order does not reveal which software built the transaction or which inputs and outputs belong to the same party. Derived sort keys are unpredictable because `PSBT_GLOBAL_SESSION_ID` must contain at least 128 bits of randomness. Explicit sort keys have no such requirement, and the order they produce is visible in the final transaction. A predictable scheme may be a privacy liability.
 
-[^sighash-all]: No known use case needs these flags in a multiparty transaction of three or more parties. Specify a carve-out in a separate document if one appears, for example Kickstarter-style crowdfunding with `SIGHASH_ANYONECANPAY|SIGHASH_ALL` signing.
+[^sighash-all]: No known use case needs other sighash flags in a multiparty transaction of three or more parties. Specify a carve-out in a separate document if one appears, for example Kickstarter-style crowdfunding with `SIGHASH_ANYONECANPAY|SIGHASH_ALL` signing.
 
 [^tx-modifiable]: `PSBT_GLOBAL_TX_MODIFIABLE` does not restrict reordering of input or output maps, and MAY stay set after `PSBT_GLOBAL_TX_UNORDERED` is cleared.
 
 [^mixed-mode]: Mixed mode allows clients to fix the relative order of some of their own inputs and outputs with explicit sort keys while the PSBT is merged with other parties' contributions, whose keys are derived.
 
-[^conflict-ok]: Are there certain keys where it would be acceptable to have conflicting values? Yes (e.g., the leaf hashes of `PSBT_IN_TAP_BIP32_DERIVATION`, which could be merged as a set union); however, the PSBT format forbids multiple entries. Custom join procedures should require BIP extensions and are outside the scope of this BIP.
+[^conflict-ok]: Are there certain keys where it would be acceptable to have conflicting values? Yes (e.g., the leaf hashes of `PSBT_IN_TAP_BIP32_DERIVATION`, which could be merged as a set union); however, the PSBT format forbids duplicate keys. Custom join procedures would require BIP extensions and are outside the scope of this BIP.
 
 [^consensus-valid]: The strict Combiner does not guarantee a consensus-valid transaction. For example, two `OP_CLTV`-encumbered coins cannot be spent together if one has a height-based and the other a time-based `nLockTime` constraint. Restricting which inputs and outputs may be added so that every combination is valid is out of scope.
