@@ -235,4 +235,4 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^conflict-ok]: Are there certain keys where it would be acceptable to have conflicting values? Yes (e.g., the leaf hashes of `PSBT_IN_TAP_BIP32_DERIVATION`, which could be merged as a set union); however, the PSBT format forbids duplicate keys. Custom join procedures would require BIP extensions and are outside the scope of this BIP.
 
-[^consensus-valid]: The strict Combiner does not guarantee a consensus-valid transaction. For example, two `OP_CLTV`-encumbered coins cannot be spent together if one has a height-based and the other a time-based `nLockTime` constraint. Restricting which inputs and outputs may be added so that every combination is valid is out of scope.
+[^consensus-valid]: The strict Combiner does not guarantee a consensus-valid transaction. For example, two `OP_CHECKLOCKTIMEVERIFY`-encumbered coins cannot be spent together if one has a height-based and the other a time-based locktime constraint. Restricting which inputs and outputs may be added so that every combination is valid is out of scope.
