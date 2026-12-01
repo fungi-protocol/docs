@@ -213,7 +213,7 @@ Rust implementation: <https://github.com/fungi-protocol/concurrent-psbt/>
 
 Rationale is given in the footnotes below, referenced from the specification where each decision applies.
 
-[^tx-unordered]: This specification does not mark inputs and outputs unordered independently. No known use case requires that. `0x03` sets both bits, so a later specification can allow either bit independently and still overlap this one when both are set.
+[^tx-unordered]: This specification does not mark inputs and outputs unordered independently. No known use case requires that. `0x03` sets both bits: bit 0 (`0x01`) for inputs and bit 1 (`0x02`) for outputs, mirroring `PSBT_GLOBAL_TX_MODIFIABLE`. A later specification can allow either bit independently and still overlap this one when both are set.
 
 [^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the same meaning after a shuffle.
 
