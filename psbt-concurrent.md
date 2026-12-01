@@ -40,8 +40,8 @@ The new field types for distributed PSBT construction are as follows:
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
 | Transaction Unordered Flag | `PSBT_GLOBAL_TX_UNORDERED = TBD` | None | No key data | `<8-bit uint>` | If present, MUST be `0x03` [^tx-unordered] to indicate inputs and outputs are unordered. |
-| Session Identifier | `PSBT_GLOBAL_SESSION_ID = TBD` | None | No key data | `<bytes session identifier>` | 16 to 32 bytes of uniform randomness identifying a transaction construction session. Used to derive deterministic sort keys when explicit per-map sort keys are absent. This field is mandatory. |
-| Sort Key Derivation Mode | `PSBT_GLOBAL_SORT_KEY_DERIVATION = TBD` | None | No key data | `<8-bit uint>` | A value of `0x01` indicates all sort keys MUST be deterministically derived. A value of `0x00` indicates only explicit sort keys are allowed and `PSBT_GLOBAL_SESSION_ID` is ignored. If absent, missing explicit sort keys are derived. |
+| Session Identifier | `PSBT_GLOBAL_SESSION_ID = TBD` | None | No key data | `<bytes session identifier>` | 16 to 32 bytes of uniform randomness identifying a transaction construction session. Used to derive deterministic sort keys when explicit per-map sort keys are absent. MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set. |
+| Sort Key Derivation Mode | `PSBT_GLOBAL_SORT_KEY_DERIVATION = TBD` | None | No key data | `<8-bit uint>` | A value of `0x01` indicates all sort keys MUST be deterministically derived. A value of `0x00` indicates only explicit sort keys are allowed. If absent, missing explicit sort keys are derived. |
 
 ### New per-input types
 
@@ -197,7 +197,7 @@ Clients convert to BIP 174 by carrying the new fields as proprietary fields, the
 
 While `PSBT_GLOBAL_TX_UNORDERED` is set, PSBTs MUST be combined only by a strict Combiner, not the BIP 174 Combiner. Once `PSBT_GLOBAL_TX_UNORDERED` is cleared, the PSBT is semantically the same as a BIP 370 or BIP 174 PSBT. The new fields need not be retained.
 
-For BIP 174, input unique identifiers may be extracted from the unsigned transaction in the global map. For BIP 370, they may be extracted from the input map (`PSBT_IN_PREVIOUS_TXID` and `PSBT_IN_OUTPUT_INDEX`). However, output unique identifiers MUST NOT be derived from the output maps (`PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`). Instead, each output MUST be assigned a fresh `PSBT_OUT_UNIQUE_ID` as [defined above](#unique-identifiers-for-outputs).
+For BIP 174, input unique identifiers may be extracted from the unsigned transaction in the global map. For BIP 370, they may be extracted from the input map (`PSBT_IN_PREVIOUS_TXID` and `PSBT_IN_OUTPUT_INDEX`). However, output unique identifiers MUST NOT be derived from the output maps (`PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`). Instead, each output MUST be assigned a fresh, random `PSBT_OUT_UNIQUE_ID` as [defined above](#unique-identifiers-for-outputs).
 
 ## Reference Implementation
 
