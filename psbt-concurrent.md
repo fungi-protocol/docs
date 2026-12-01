@@ -84,6 +84,8 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
+A strict Combiner is no longer required to enforce that that the PSBT unique ID is the same, but is instead required to ensure that the unique session ID is the same.
+
 #### Combining PSBTs
 
 Reordering a transaction's inputs or outputs does not change which coins it spends or which payments it creates. Treating them as unordered sets is what lets us combine PSBTs that are not identical.
