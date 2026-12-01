@@ -217,7 +217,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^tx-unordered]: This specification does not mark inputs and outputs unordered independently. No known use case requires that. `0x03` sets both bits, so a later specification can allow either bit independently and still overlap this one when both are set.
 
-[^shuffle]: Skipping the shuffle leaks the sequence of actions that built the transaction. An unordered transaction has the same meaning after a shuffle, and the shuffle prevents later steps from relying on the incidental order.
+[^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the same meaning after a shuffle.
 
 [^variable-size]: 16-byte identifiers provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
