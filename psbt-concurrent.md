@@ -22,7 +22,7 @@ BIP 370 introduced a *Constructor* role, which allows signaling that the inputs 
 
 Bitcoin Core implements a [`joinpsbts`](https://bitcoincore.org/en/doc/32.0.0/rpc/rawtransactions/joinpsbts/) RPC command that allows merging PSBTs, so long as their input sets are disjoint.
 
-`joinpsbts` is not idempotent with respect to inputs, as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with respect to outputs but unfortunately does not fail closed, potentially leading to overspending.
+`joinpsbts` is not idempotent with respect to inputs, as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with respect to outputs but unfortunately does not fail closed, potentially leading to overpaying.
 
 `joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas (participants' copies of the PSBT) that join the same PSBTs in a different order end up with different copies. A deterministic sort would make it associative and commutative, but it doesn't fix output idempotence. Without a unique identifier for each output, `joinpsbts` can't tell a duplicate output apart from a second, identical one.
 
@@ -179,13 +179,11 @@ The tag keeps the identifier of an unordered PSBT distinct from the identifier o
 
 ### Divergence and SIGHASH flags
 
-Signers MUST set `PSBT_IN_SIGHASH_TYPE` to `0x00` to indicate `SIGHASH_DEFAULT` for Taproot inputs or set to `0x01` to indicate `SIGHASH_ALL` for non-Taproot inputs.[^sighash-all]
+Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` (`0x00`) and non-Taproot inputs with `SIGHASH_ALL` (`0x01`), and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all]
 
-If a signer uses `SIGHASH_ANYONECANPAY` or `SIGHASH_NONE`, the signature stays valid for a family of transactions that do not have the same effects.
+If a signer uses `SIGHASH_ANYONECANPAY`, `SIGHASH_NONE` or `SIGHASH_SINGLE`, the signature stays valid for a family of transactions that do not have the same effects. At minimum, this makes the transaction ID malleable, so the transaction cannot be used with any protocol that needs pre-signed descendant transactions.
 
-That at least makes the transaction ID malleable, so it cannot be used with any protocol that needs pre-signed descendant transactions.
-
-Those transactions can also differ enough in what they spend or pay that funds can be lost, not only through cheating but also because a contribution was left out. `SIGHASH_ALL` commits to the full output list, so a signature cannot authorize a transaction the signer did not intend.
+The transactions in that family can also differ enough in what they spend or pay that funds can be lost, not only through cheating but also because a contribution was left out. `SIGHASH_DEFAULT` and `SIGHASH_ALL` commit to every input and output, so a signature cannot authorize a transaction the signer did not intend.
 
 ## Backward Compatibility
 
