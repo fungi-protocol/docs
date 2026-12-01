@@ -137,8 +137,6 @@ If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x00`, every input and output MU
 
 If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)).
 
-<!-- `PSBT_GLOBAL_SORT_SEED` MAY be left unset until sorting, but MUST be set at the time of sorting and contain at least 128 bits of randomness. -->
-
 ##### Derivation rules
 
 We define an intermediate variable `SORT_SEED` as the `PSBT_GLOBAL_SESSION_ID` concatenated with 16 bytes of optional auxiliary randomness.[^aux-randomness]
@@ -224,8 +222,6 @@ Rationale is given in the footnotes below, referenced from the specification whe
 [^variable-size]: 16-byte IDs provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
 [^aux-randomness]: At sort time, protocols may need to commit to a protocol transcript or something similar.
-
-<!-- [^sort-deterministic]: Why is `PSBT_GLOBAL_SORT_KEY_DERIVATION` needed in addition to `PSBT_GLOBAL_SESSION_ID`? A *Creator* that will enforce derived sort keys, but does not have a seed yet, SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION`. If the seed is supplied later, the *Creator* SHOULD set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x01` and leave `PSBT_GLOBAL_SESSION_ID` unset. Each replica then supplies `PSBT_GLOBAL_SESSION_ID` locally at sort time, as a commitment to the protocol transcript or something similar. Otherwise the *Creator* SHOULD initialize `PSBT_GLOBAL_SESSION_ID` with sufficient randomness so that some order can always be determined, or set `PSBT_GLOBAL_SORT_KEY_DERIVATION` to `0x00` to require explicit sort keys. -->
 
 [^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
 
