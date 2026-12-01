@@ -162,7 +162,7 @@ The unique identifier MUST be computed as a BIP 340-style tagged hash, with the 
 
 1. the BIP 370 unique identifier of the sorted transaction
 2. `PSBT_GLOBAL_SESSION_ID`
-3. a tagged hash of the `PSBT_OUT_UNIQUE_ID` of each output, in sorted order
+3. for each output, in sorted order, the BIP 340-style tagged hash of its `PSBT_OUT_UNIQUE_ID`, with the tag `ConcurrentPSBTOutputID`
 
 ```python
 def unique_id(psbt, aux_randomness):
