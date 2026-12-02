@@ -84,7 +84,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-A strict Combiner is no longer required to enforce that the PSBT unique identifier is the same, but MUST fail if the `PSBT_GLOBAL_SESSION_ID` values differ.
+A strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the unique session identifiers match.
 
 #### Combining PSBTs
 
