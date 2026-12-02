@@ -24,7 +24,9 @@ Bitcoin Core implements a [`joinpsbts`](https://bitcoincore.org/en/doc/32.0.0/rp
 
 `joinpsbts` is not idempotent with respect to inputs, as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with respect to outputs but unfortunately does not fail closed, potentially leading to overpaying.
 
-`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas (participants' copies of the PSBT) that join the same PSBTs in a different order end up with different copies. A deterministic sort would make it associative and commutative, but it doesn't fix output idempotence. Without a unique identifier for each output, `joinpsbts` can't tell a duplicate output apart from a second, identical one.
+`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas (participants' copies of the PSBT) that join the same PSBTs in a different order end up with different copies.
+
+A deterministic sort would make `joinpsbts` associative and commutative, but it doesn't fix output idempotence. Without a [unique identifier for each output](#unique-identifiers-for-outputs), `joinpsbts` can't tell a duplicate output apart from a second, identical one.
 
 ## Specification
 
@@ -51,12 +53,16 @@ The new field types for distributed PSBT construction are as follows:
 
 ### New per-output types
 
+// TODO: missing output id length
+
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
 | Output Unique Identifier | `PSBT_OUT_UNIQUE_ID = TBD` | None | No key data | `<bytes unique identifier>` | Universally unique identifier for output map identity under unordered output semantics. |
 | Output Sort Key | `PSBT_OUT_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 16 to 32 bytes, compared lexicographically to order outputs. |
 
 Example collaborative protocol (*N* wallets). Each wallet i adds its own inputs and outputs, then joins the PSBTs it receives from the other wallets. Once every wallet's inputs and outputs are present, wallets clear `PSBT_GLOBAL_TX_MODIFIABLE`, sort the inputs and outputs, clear `PSBT_GLOBAL_TX_UNORDERED`, and sign. The signed PSBT goes to the Combiner.
+
+// TODO mermiad diagram lables does not render right
 
 ```mermaid
 flowchart LR
@@ -84,7 +90,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-A strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the unique session identifiers match.
+Moreover, a strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the `PSBT_GLOBAL_SESSION_ID` match.
 
 #### Combining PSBTs
 
@@ -99,7 +105,7 @@ The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPU
 
 The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
-Unordered PSBTs MUST be shuffled prior to reserialization or [ordered](#ordering-inputs-and-outputs) instead. [^shuffle]
+Unordered PSBTs MUST be shuffled prior to reserialization or [ordered](#ordering-inputs-and-outputs). [^shuffle]
 
 #### Unique identifiers for inputs
 
@@ -113,13 +119,13 @@ This ensures that repeated addition of the same output is idempotent, and that i
 
 ### Ordering inputs and outputs
 
-Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to the shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
+Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to `joinpsbts`'s shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
 
-For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and derived sort keys for inputs and outputs. Every sort key MUST be 16 to 32 bytes. Inputs and outputs are sorted by comparing their sort keys lexicographically as byte strings, with a key that is a prefix of another sorting first. Sort keys MUST be unique among the inputs and among the outputs, and sorting MUST fail if two inputs or two outputs have the same sort key.
+For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and derived sort keys for inputs and outputs. Every sort key MUST be 16 to 32 bytes. Inputs and outputs are sorted by comparing their sort keys lexicographically as byte strings, with a key that is a prefix of another sorting first. Sort keys MUST be unique among the inputs and among the outputs.
 
 `PSBT_GLOBAL_TX_UNORDERED` SHOULD NOT be cleared until every input and output has a sort key, explicit or derived, and the inputs and outputs have been sorted.
 
-At sorting time, every input and output MUST have a sort key defined. There are three possibilities:[^why-three] all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.[^derived-sort-keys]
+At sorting time, every input and output MUST have a sort key defined. There are three possibilities:[^why-three] all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.
 
 | Explicit sort keys | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x00` | `PSBT_GLOBAL_SORT_KEY_DERIVATION` omitted | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x01` |
 | --- | --- | --- | --- |
@@ -133,13 +139,13 @@ If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x00`, every input and output MU
 
 #### Derived sort keys
 
-If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)).
+If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)). [^derived-sort-keys]
 
 ##### Derivation rules
 
 Sort keys are derived as:
 
-- `PSBT_IN_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID)|| PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
+- `PSBT_IN_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
 - `PSBT_OUT_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_OUT_UNIQUE_ID)`
 
 where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDerivedSorting` and `H_ssid` with a tag of `ConcurrentPSBTSortSeed`.
@@ -152,9 +158,12 @@ If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is omitted, explicit sort keys are used whe
 
 BIP 370 defines a [unique identifier](https://github.com/bitcoin/bips/blob/master/bip-0370.mediawiki#user-content-Unique_Identification) for a version 2 PSBT. This section extends it to unordered PSBTs. This identifier captures the current state of the PSBT, letting replicas check whether their copies agree. Two unordered PSBTs have the same unique identifier if and only if they spend the same inputs, create the same outputs with the same `PSBT_OUT_UNIQUE_ID` values, have the same transaction version and locktime, and have the same session identifier. Input and output order is ignored, as are sequence numbers, which BIP 370 also excludes.
 
+// TODO: can they not just be sorted? why derived?
 Inputs and outputs [derive](#derivation-rules) their sort keys using the rules above.
 
 The unique identifier MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTUnordered`, of the concatenation of:
+
+// TODO: missing domain seperator for global session id
 
 1. the BIP 370 unique identifier of the sorted transaction
 2. `PSBT_GLOBAL_SESSION_ID`
@@ -175,7 +184,7 @@ The tag keeps the identifier of an unordered PSBT distinct from the identifier o
 
 ### Divergence and SIGHASH flags
 
-Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` (`0x00`) and non-Taproot inputs with `SIGHASH_ALL` (`0x01`), and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all]
+Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL` , and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all]
 
 If a signer uses `SIGHASH_ANYONECANPAY`, `SIGHASH_NONE` or `SIGHASH_SINGLE`, the signature stays valid for a family of transactions that do not have the same effects. At minimum, this makes the transaction ID malleable, so the transaction cannot be used with any protocol that needs pre-signed descendant transactions.
 
@@ -203,7 +212,7 @@ Rust implementation: <https://github.com/fungi-protocol/concurrent-psbt/>
 
 ## Open Questions
 
-- Extend BIP 370 or define PSBT version 3? Older clients will parse and preserve the new fields. BIP 174 forbids combining different PSBTs, and the BIP 370 unique identifier changes whenever inputs or outputs are added or reordered, so an older Combiner fails rather than producing a transaction with unintended effects. At worst, a signature made before sorting is invalidated. A version 3 PSBT would ensure clients enforce the new rules unambiguously; however, we risk widening the scope more than we need to.
+- **Extend BIP 370 or define PSBT version 3?** A version 3 PSBT would ensure clients enforce the new rules unambiguously; however, we risk widening the scope more than we need to. If the new fields were added as only a BIP 370 extension, clients that do not implement this specification would fail combining with the BIP 174 Combiner as it only allows merging identical PSBTs. At worst, a signature made before sorting is invalidated.
 
 ## Rationale
 
@@ -215,7 +224,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^variable-size]: 16-byte identifiers provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
-[^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only there can the outcome depend on which keys happen to be present.
+[^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only then can the outcome depend on which keys happen to be present.
 
 [^derived-sort-keys]: Derived sort keys need not be written into the PSBT. Derive them, sort, and discard them.
 
