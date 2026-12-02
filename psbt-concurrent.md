@@ -111,8 +111,6 @@ Outputs are identified by a new `PSBT_OUT_UNIQUE_ID` field, which MUST be 16 to 
 
 This ensures that repeated addition of the same output is idempotent, and that if two replicas both attempt to add an identical output (same `PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`), it will still result in two copies of the output as intended. This is important because a transaction with only a single copy will appear correct but end up losing the value of all missing copies to mining fees.
 
-After sorting, outputs with an identical `PSBT_OUT_SCRIPT` MUST be merged into a single output whose `PSBT_OUT_AMOUNT` is the sum of their amounts. Outputs MUST NOT be merged before or during sorting, because a merged output has no `PSBT_OUT_UNIQUE_ID`. The merged output takes the position of the first of the outputs it replaces. Its `PSBT_OUT_UNIQUE_ID` and `PSBT_OUT_SORT_KEY` fields are dropped, and its remaining fields are combined using the [strict Combiner](#strict-combiner) rules, so merging MUST fail on conflicting values. `PSBT_GLOBAL_OUTPUT_COUNT` MUST be decremented by one less than the number of outputs merged. Unique identifiers are no longer required once sorted, because outputs are then identified by position. See the next section on ordering.
-
 ### Ordering inputs and outputs
 
 Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to the shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
