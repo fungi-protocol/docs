@@ -99,7 +99,7 @@ The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPU
 
 The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
-Unordered PSBTs MUST be shuffled prior to reserialization.[^shuffle] Instead of shuffling, inputs and outputs MAY be ordered by their [derived sort keys](#derivation-rules).
+Unordered PSBTs MUST be shuffled prior to reserialization or [ordered](#ordering-inputs-and-outputs) instead.
 
 #### Unique identifiers for inputs
 
