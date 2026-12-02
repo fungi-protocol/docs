@@ -95,7 +95,7 @@ To represent this, we define a global field `PSBT_GLOBAL_TX_UNORDERED`, indicati
 When `PSBT_GLOBAL_TX_UNORDERED` is set, the input and output maps are not distinguished by their index, but instead by a unique identifier defined for each [input](#unique-identifiers-for-inputs) or [output](#unique-identifiers-for-outputs).
 
 Inputs or outputs with identical unique identifiers are merged by combining their key-value pairs with the stricter, idempotent combination [defined above](#strict-combiner). After merging the inputs and outputs that appear in both PSBTs, the strict Combiner additionally keeps the ones that appear in only one of them.
-The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect any inputs or outputs added by combining.
+The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect the counts of the combined input or output sets.
 
 The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
