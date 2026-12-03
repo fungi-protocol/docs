@@ -105,7 +105,7 @@ The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPU
 
 The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
-Unordered PSBTs MUST be shuffled prior to reserialization or [ordered](#ordering-inputs-and-outputs). [^shuffle]
+Unordered PSBTs MUST be [ordered](#ordering-inputs-and-outputs). [^shuffle]
 
 #### Unique identifiers for inputs
 
@@ -220,7 +220,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^tx-unordered]: This specification does not mark inputs and outputs unordered independently. No known use case requires that. `0x03` sets both bits: bit 0 (`0x01`) for inputs and bit 1 (`0x02`) for outputs, mirroring `PSBT_GLOBAL_TX_MODIFIABLE`. A later specification can allow either bit independently and still overlap this one when both are set.
 
-[^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the same meaning after a shuffle.
+[^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the transaction effects after a sort.
 
 [^variable-size]: Identifiers have variable size to allow for applications specific details. For example. stateless signers providing additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
