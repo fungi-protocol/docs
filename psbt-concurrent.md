@@ -184,7 +184,7 @@ The tag keeps the identifier of an unordered PSBT distinct from the identifier o
 
 ### Divergence and SIGHASH flags
 
-Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL` , and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all]
+Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL` , and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all] A strict Combiner MUST fail if the Has SIGHASH_SINGLE flag (bit 2) of `PSBT_GLOBAL_TX_MODIFIABLE` is set, or if any input carries a signature with any other sighash type.
 
 If a signer uses `SIGHASH_ANYONECANPAY`, `SIGHASH_NONE` or `SIGHASH_SINGLE`, the signature stays valid for a family of transactions that do not have the same effects. At minimum, this makes the transaction ID malleable, so the transaction cannot be used with any protocol that needs pre-signed descendant transactions.
 
