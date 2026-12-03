@@ -90,7 +90,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-Moreover, a strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the `PSBT_GLOBAL_SESSION_ID` match.
+Moreover, a strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the `PSBT_GLOBAL_SESSION_ID` match. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
 
 #### Combining PSBTs
 
@@ -239,3 +239,5 @@ Rationale is given in the footnotes below, referenced from the specification whe
 [^conflict-ok]: Are there certain keys where it would be acceptable to have conflicting values? Yes (e.g., the leaf hashes of `PSBT_IN_TAP_BIP32_DERIVATION`, which could be merged as a set union); however, the PSBT format forbids duplicate keys. Custom join procedures would require BIP extensions and are outside the scope of this BIP.
 
 [^consensus-valid]: The strict Combiner does not guarantee a consensus-valid transaction. For example, two `OP_CHECKLOCKTIMEVERIFY`-encumbered coins cannot be spent together if one has a height-based and the other a time-based locktime constraint. Restricting which inputs and outputs may be added so that every combination is valid is out of scope.
+
+[^missing-session-id]: Older clients that predate this specification may not include the mandatory `PSBT_GLOBAL_SESSION_ID` field.
