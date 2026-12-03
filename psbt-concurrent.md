@@ -90,7 +90,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-Moreover, a strict Combiner is no longer required to enforce that the PSBT unique identifier is the same. Instead, the requirement for failing on conflicting values is already ensures that the `PSBT_GLOBAL_SESSION_ID` match. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
+Moreover, a strict Combiner is no longer required to enforce that two PSBT share a unique identifier. Instead, the strict Combiner must ensure that the two PSBTs share a `PSBT_GLOBAL_SESSION_ID` -- which is already enforced by conflicting rule above. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
 
 #### Combining PSBTs
 
@@ -222,7 +222,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the same meaning after a shuffle.
 
-[^variable-size]: 16-byte identifiers provide collision and second-preimage resistance; however, an additional 16 bytes are reserved for stateless signers that may need to provide additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
+[^variable-size]: Identifiers have variable size to allow for applications specific details. For example. stateless signers providing additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
 
 [^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only then can the outcome depend on which keys happen to be present.
 
