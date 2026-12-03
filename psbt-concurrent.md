@@ -221,7 +221,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the transaction effects after a sort.
 
-[^variable-size]: Identifiers have variable size to allow for applications specific details. For example. stateless signers providing additional authentication (e.g., constructions such as [BIP 388](https://github.com/bitcoin/bips/blob/master/bip-0388.mediawiki)).
+[^variable-size]: Identifiers are opauqe but have variable size to allow for applications specific details. For example, stateless devices can include a message authentication code to authenticate their own contributions.
 
 [^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only then can the outcome depend on which keys happen to be present.
 
