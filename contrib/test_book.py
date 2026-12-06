@@ -2,6 +2,7 @@ import re
 
 import book
 import pytest
+from hypothesis import given, settings, strategies as st
 
 INDEX = """---
 okf_version: "0.2"
@@ -133,6 +134,68 @@ def test_assembly_skips_reserved_files_at_any_level(tmp_path):
         "SUMMARY.md",
         "contents.md",
     ]
+
+
+def test_pages_are_those_mdbook_renders_from_the_chapters(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "a").mkdir(parents=True)
+    (root / "docs" / "b").mkdir()
+    chapter = "---\ntype: Chapter\nstatus: stable\n---\n"
+    for name in ("one.md", "a/README.md", "b/readme.md", "b/two.md"):
+        (root / "docs" / name).write_text(chapter)
+    for name in ("index.md", "log.md", "a/index.md", "b/log.md"):
+        (root / "docs" / name).write_text("# Reserved\n")
+    (root / "docs" / "README.md").write_text("---\ntype: Readme\nstatus: stable\n---\n")
+    assert book.pages(root) == ["index.html", "a/index.html", "b/index.html", "b/two.html", "one.html"]
+
+
+def test_pages_reject_two_readmes_in_one_directory(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "a").mkdir(parents=True)
+    for name in ("a/README.md", "a/readme.md"):
+        (root / "docs" / name).write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    with pytest.raises(ValueError, match=r"^a/README\.md, a/readme\.md: all render a/index\.html$"):
+        book.pages(root)
+
+
+# Chapter paths, among them every name book.py reserves, generates or
+# renders as an index, in more than one case. Unique without case, as two
+# such files are one on a case-insensitive filesystem.
+PATHS = st.lists(
+    st.builds(
+        "{}{}.md".format,
+        st.sampled_from(["", "a/"]),
+        st.sampled_from(["one", "README", "readme", "SUMMARY", "summary", "contents", "Contents", "log"]),
+    ),
+    unique_by=str.casefold,
+)
+
+
+@settings(deadline=None)
+@given(PATHS)
+def test_pages_are_the_pages_assembly_writes(tmp_path_factory, paths):
+    root = tmp_path_factory.mktemp("root")
+    (root / "docs" / "a").mkdir(parents=True)
+    (root / "README.md").write_text("# Intro\n")
+    for path in paths:
+        (root / "docs" / path).write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    try:
+        names = book.chapters(root / "docs")
+    except ValueError:
+        names = None
+    entries = "".join(f"* [Title]({name})\n" for name in names or ())
+    (root / "docs" / "index.md").write_text(f"# Part\n\n{entries}")
+    if names is None:
+        with pytest.raises(ValueError):
+            book.assemble(root)
+        return
+    pages = book.pages(root)
+    book.assemble(root)
+    written = [p.relative_to(root / "src").as_posix() for p in (root / "src").rglob("*.md")]
+    assert len(set(pages)) == len(pages)
+    assert sorted(pages) == sorted(
+        book.rendered(name) for name in written if name not in ("SUMMARY.md", book.CONTENTS)
+    )
 
 
 def test_assembly_checks_the_readme_it_skips(tmp_path):

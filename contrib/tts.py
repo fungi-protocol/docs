@@ -3,13 +3,28 @@
 
 A chapter's readable text is read aloud as one audio file named by the hash
 of that text, so audio rendered from other text never stands in for it.
+
+Each unit, a heading, paragraph or list item, is read on its own, so an
+edit re-reads only its paragraph. nix/tts.nix runs
+
+    python3 tts.py units PAGE > UNITS
+
+on a page of the built book to print the units as JSON, reads each unit to a
+FLAC file with contrib/speak.py, then runs
+
+    python3 tts.py join UNITS OUT FLAC...
+
+to join them into OUT/<name>.mp3, with the timings of each section and unit
+in OUT/<name>.json.
 """
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import unicodedata
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 # What words() leaves in place of an inline or symbol it drops, so that the
@@ -441,12 +456,65 @@ def units(page):
     return out
 
 
-if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "units":
-        with open(sys.argv[2], encoding="utf-8", newline="") as f:
-            try:
-                print(json.dumps(units(f.read())))
-            except Unread as e:
-                sys.exit(f"{sys.argv[2]}: {e}")
+def timings(units, durations):
+    """Return the chapter's sections, cut before each heading, with the start
+    and end in seconds of each and of its units, the heading first.
+
+    A unit's id is its index in the chapter.
+    """
+    cut, at = [], 0
+    for i, (unit, seconds) in enumerate(zip(units, durations, strict=True)):
+        start, end = round(at, 2), round(at + seconds, 2)
+        at += seconds
+        if unit["level"] or not cut:
+            cut.append({"title": unit["title"], "level": unit["level"], "start": start,
+                        "end": end, "paragraphs": []})
+        cut[-1]["end"] = end
+        cut[-1]["paragraphs"].append({"id": i, "start": start, "end": end})
+    return cut
+
+
+def join(units_path, out_dir, parts, duration=None):
+    """Join the units' FLAC files into OUT_DIR/<name>.mp3 and .json.
+
+    The JSON comes last, as it marks the audio done.
+    """
+    if duration is None:
+        import soundfile
+
+        def duration(path):
+            return soundfile.info(path).duration
+
+    chapter = json.loads(Path(units_path).read_text())
+    if len(chapter) != len(parts):
+        raise ValueError(f"{len(chapter)} units but {len(parts)} FLAC files")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if not parts:
+        return
+    stem = out_dir / name(chapter)
+    inputs = [arg for p in parts for arg in ("-i", str(p))]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs,
+                    "-filter_complex", f"concat=n={len(parts)}:v=0:a=1",
+                    "-ac", "1", "-b:a", "64k", str(stem.with_suffix(".mp3"))], check=True)
+    stem.with_suffix(".json").write_text(
+        json.dumps(timings(chapter, [duration(p) for p in parts])))
+
+
+def main():
+    command, args = sys.argv[1] if len(sys.argv) > 1 else None, sys.argv[2:]
+    if command == "units" and len(args) == 1:
+        with open(args[0], encoding="utf-8", newline="") as f:
+            page = f.read()
+        try:
+            print(json.dumps(units(page)))
+        except Unread as e:
+            sys.exit(f"{args[0]}: {e}")
+    elif command == "join" and len(args) >= 2:
+        join(args[0], args[1], args[2:])
     else:
-        sys.exit("usage: tts.py units PAGE")
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

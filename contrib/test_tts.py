@@ -1,4 +1,8 @@
+import json
+from functools import reduce
+
 import pytest
+from hypothesis import given, strategies as st
 
 import tts
 
@@ -226,3 +230,135 @@ def test_offsets_hold_with_crlf_line_endings():
     source = page("<p>One.</p>\r\n<p>Two.</p>").replace("\n<p>One", "\r\n<p>One")
     node = tts.elements(tts.parse(source))[1]
     assert source[node.start:node.end] == "<p>"
+
+
+# Elements, closed or not, nested at random, around words w0, w1, ...
+TREES = st.recursive(st.none(), lambda inner: st.tuples(
+    st.sampled_from(["p", "li", "ul", "h2", "dl", "dt", "dd", "div", "blockquote", "span", "table",
+                     "script", "del", "br", 'sup class="footnote-reference"',
+                     'div class="footnote-definition"']),
+    st.lists(inner, max_size=3), st.booleans()), max_leaves=12)
+
+
+def markup(tree, words):
+    if tree is None:
+        words.append(f"w{len(words)}")
+        return f" {words[-1]} "
+    tag, children, closed = tree
+    end = f"</{tag.split()[0]}>" if closed else ""
+    return f"<{tag}>" + "".join(markup(c, words) for c in children) + end
+
+
+def held(node, unit=False):
+    """Return the words of node, as parsed, that a unit holds: those in it
+    but not in a block inside it, as a list inside a paragraph, nor in what
+    is never read. These are the words the narration has to read."""
+    if isinstance(node, str):
+        return node.split() if unit else []
+    if tts.never_read(node):
+        return []
+    unit = tts.is_unit(node) or (unit and node.tag not in tts.BLOCKS)
+    return [w for c in node.children for w in held(c, unit)]
+
+
+def shown(node):
+    """Return the words of node, as parsed, outside what is never read."""
+    if isinstance(node, str):
+        return node.split()
+    return [] if tts.never_read(node) else [w for c in node.children for w in shown(c)]
+
+
+@given(st.lists(TREES, max_size=4))
+def test_every_word_is_read_once_or_the_page_fails(trees):
+    words = []
+    body = "".join(markup(t, words) for t in trees)
+    main = tts.parse(page(body))
+    try:
+        read = [w for u in tts.units(page(body)) for w in u["text"].rstrip(".").split()]
+    except tts.Unread:
+        # Only for a word that no unit holds.
+        assert sorted(held(main)) != sorted(shown(main))
+        return
+    assert sorted(read) == sorted(held(main)) == sorted(shown(main))
+
+
+@given(st.text(st.sampled_from("ab .…!?:;,'\"”’)(‽"), max_size=12))
+def test_a_heading_keeps_its_text_and_gains_one_full_stop_at_most(tail):
+    shown = " ".join(f"a{tail}".split())
+    unit, = tts.units(page(f"<h2>a{tail}</h2>"))
+    assert unit["title"] == shown
+    assert unit["text"] in (shown, shown + ".")
+    assert tts.full_stop(unit["text"]) == unit["text"]
+
+
+UNITS = [
+    {"level": 0, "title": "", "text": "Lead."},
+    {"level": 2, "title": "Trust scope", "text": "Trust scope."},
+    {"level": 0, "title": "", "text": "First."},
+    {"level": 3, "title": "Roles", "text": "Roles."},
+]
+
+
+def test_timings_cut_sections_before_headings():
+    assert tts.timings(UNITS, [1.5, 0.5, 1, 2]) == [
+        {"title": "", "level": 0, "start": 0.0, "end": 1.5,
+         "paragraphs": [{"id": 0, "start": 0.0, "end": 1.5}]},
+        {"title": "Trust scope", "level": 2, "start": 1.5, "end": 3.0,
+         "paragraphs": [{"id": 1, "start": 1.5, "end": 2.0}, {"id": 2, "start": 2.0, "end": 3.0}]},
+        {"title": "Roles", "level": 3, "start": 3.0, "end": 5.0,
+         "paragraphs": [{"id": 3, "start": 3.0, "end": 5.0}]},
+    ]
+
+
+def test_timings_start_at_a_leading_heading():
+    assert [s["title"] for s in tts.timings(UNITS[1:], [1, 1, 1])] == [
+        "Trust scope", "Roles"]
+
+
+def test_timings_reject_a_unit_without_a_duration():
+    with pytest.raises(ValueError):
+        tts.timings(UNITS, [3, 1, 2])
+
+
+def test_timings_round_each_end_to_the_next_start():
+    marks = tts.timings([UNITS[0]] * 3, [1 / 3] * 3)[0]["paragraphs"]
+    assert [(m["start"], m["end"]) for m in marks] == [(0.0, 0.33), (0.33, 0.67), (0.67, 1.0)]
+
+
+@given(st.lists(st.tuples(st.sampled_from(UNITS), st.floats(0, 3600)), min_size=1))
+def test_timings_cover_the_audio_in_order(read):
+    chapter, durations = zip(*read)
+    sections = tts.timings(chapter, durations)
+    marks = [m for s in sections for m in s["paragraphs"]]
+    assert [m["id"] for m in marks] == list(range(len(chapter)))
+    assert all(a["end"] == b["start"] for a, b in zip(marks, marks[1:]))
+    assert all(s["end"] == s["paragraphs"][-1]["end"] for s in sections)
+    # Added in turn, as timings() adds them, which sum() does not.
+    assert marks[-1]["end"] == round(reduce(lambda a, b: a + b, durations, 0), 2)
+    opens = [s["paragraphs"][0]["id"] for s in sections]
+    assert opens == [i for i, u in enumerate(chapter) if u["level"] or not i]
+
+
+def test_join_writes_the_timings_after_the_audio(tmp_path, monkeypatch):
+    units = tmp_path / "units.json"
+    units.write_text(json.dumps(UNITS[:2]))
+    stem = tmp_path / "out" / tts.name(UNITS[:2])
+    calls = []
+
+    def run(args, check):
+        calls.append(args)
+        assert not stem.with_suffix(".json").exists()
+
+    monkeypatch.setattr(tts.subprocess, "run", run)
+    tts.join(units, tmp_path / "out", ["a.flac", "b.flac"], duration={"a.flac": 1.0, "b.flac": 0.5}.get)
+    [args] = calls
+    assert args[:2] == ["ffmpeg", "-y"]
+    assert args[-1] == str(stem.with_suffix(".mp3"))
+    assert json.loads(stem.with_suffix(".json").read_text())[-1]["end"] == 1.5
+
+
+def test_join_wants_one_flac_per_unit(tmp_path):
+    units = tmp_path / "units.json"
+    units.write_text(json.dumps(UNITS))
+    with pytest.raises(ValueError, match="4 units but 1 FLAC files"):
+        tts.join(units, tmp_path, ["a.flac"], duration=len)

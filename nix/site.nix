@@ -6,11 +6,19 @@
       lib,
       fontconfig,
       mermaidSvgs,
+      narration,
       ...
     }:
     let
+      # The markdown the book's chapters come from.
+      markdown = [
+        ../README.md
+      ]
+      ++ lib.filter (f: lib.hasSuffix ".md" (toString f)) (lib.filesystem.listFilesRecursive ../docs);
+
       # Only what the book is built from, so that changes to the nix files,
-      # the tests or the spelling dictionaries do not rebuild it.
+      # the narration scripts, the tests or the spelling dictionaries do not
+      # rebuild it.
       src = lib.fileset.toSource {
         root = ../.;
         fileset = lib.fileset.unions [
@@ -18,11 +26,13 @@
           ../book.toml
           ../docs
           ../theme
-          (lib.fileset.fileFilter (f: f.hasExt "py" && !lib.hasPrefix "test_" f.name) ../contrib)
+          ../contrib/book.py
+          ../contrib/mermaid_ssr.py
         ];
       };
 
-      site = pkgs.stdenvNoCC.mkDerivation {
+      # The book.
+      book = pkgs.stdenvNoCC.mkDerivation {
         name = "fungi-docs";
         inherit src;
 
@@ -34,10 +44,7 @@
           (python3.withPackages (ps: [ ps.pyyaml ]))
         ];
 
-        MERMAID_SVG_DIR = mermaidSvgs (
-          [ ../README.md ]
-          ++ lib.filter (f: lib.hasSuffix ".md" (toString f)) (lib.filesystem.listFilesRecursive ../docs)
-        );
+        MERMAID_SVG_DIR = mermaidSvgs markdown;
 
         buildPhase = ''
           export FONTCONFIG_FILE=${fontconfig}
@@ -47,13 +54,29 @@
 
         dontInstall = true;
       };
+
+      # The pages read aloud, those of the introduction and the chapters, as
+      # contrib/book.py names them, relative to the site root. Reading them is
+      # import from derivation, as is reading their units in nix/tts.nix.
+      pages = lib.importJSON (
+        pkgs.runCommand "pages.json" { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pyyaml ])) ]; }
+          ''
+            python3 ${../contrib/book.py} --pages ${src} > $out
+          ''
+      );
+
+      # The `pages` in the built book `b`. Reading the units from them makes
+      # evaluation wait for the book.
+      pagesIn = b: map (page: "${b}/${page}");
+
+      site = book;
     in
     {
       checks = {
         inherit site;
         book =
           pkgs.runCommand "book-tests"
-            { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.pytest ps.pyyaml ])) ]; }
+            { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.hypothesis ps.pytest ps.pyyaml ])) ]; }
             ''
               cd ${../contrib}
               pytest -p no:cacheprovider
@@ -73,6 +96,7 @@
 
       packages = {
         inherit site;
+        narration = narration (pagesIn book pages);
         default = site;
       };
     };

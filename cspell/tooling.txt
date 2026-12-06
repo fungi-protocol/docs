@@ -6,13 +6,16 @@ devshell
 DNSSEC
 dontInstall
 dylanowen
+fetchurl
 fileset
 foldl
 fontconfig
 getpos
 Graphviz
+hexgrad
 KaTeX
 Kokoro
+loglevel
 lzanini
 MathML
 mdBook
