@@ -7,6 +7,7 @@
       fontconfig,
       mermaidSvgs,
       narration,
+      narrationUnits,
       ...
     }:
     let
@@ -69,7 +70,24 @@
       # evaluation wait for the book.
       pagesIn = b: map (page: "${b}/${page}");
 
-      site = book;
+      # The book with an audio player on each narrated page. The players are
+      # added to the built pages, which hold the text as it is narrated.
+      siteWith =
+        { narration }:
+        let
+          audio = narration (pagesIn book pages);
+        in
+        pkgs.runCommand "fungi-docs" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          export PYTHONPATH=${../contrib}
+          cp -r ${book} $out
+          chmod -R u+w $out
+          ${lib.concatMapStrings (page: ''
+            python3 ${../contrib/narration.py} $out ${lib.escapeShellArg page} ${narrationUnits "${book}/${page}"} ${audio}
+          '') pages}
+          cp -rL ${audio} $out/tts
+        '';
+
+      site = siteWith { inherit narration; };
     in
     {
       checks = {

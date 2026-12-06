@@ -116,6 +116,8 @@
         # The narration of these pages of the built book, as <voice>/<name>.mp3, with
         # the timings of each section and unit in <voice>/<name>.json.
         narration = narrationWith kokoro;
+        # A page's units as a file addressed by its content.
+        inherit narrationUnits;
       };
     };
 }

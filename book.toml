@@ -23,6 +23,7 @@ before = ["graphviz"]
 output = "htmlAndMathml"
 
 [output.html]
-additional-css = ["theme/diagrams.css"]
+additional-css = ["theme/diagrams.css", "theme/narration.css"]
+additional-js = ["theme/narration.js"]
 git-repository-url = "https://github.com/fungi-protocol/docs"
 site-url = "/docs/"
