@@ -1,0 +1,21 @@
+{
+  "macros": {
+    "Delta": "\\mathit{Delta}",
+    "preceq": "\\mathrel{\\text{precedes or equals}}",
+    "Longrightarrow": "\\mathrel{\\text{implies}}",
+    "texttt": ["\\text{#1}", 1],
+    "imath": "i",
+    "bm": ["\\boldsymbol{#1}", 1],
+    "llbracket": "\\mathopen{\\text{open double bracket}}",
+    "rrbracket": "\\mathclose{\\text{close double bracket}}",
+    "R": "\\mathbb{R}",
+    "empty": "\\emptyset",
+    "argmax": "\\mathop{\\text{arg max}}\\limits"
+  },
+  "words": [
+    ["\\bn ary ", ""],
+    ["\\bthe metric of\\b", "the norm of"],
+    ["\\braised to the power ((?:double |triple )?prime)\\b", "$1"],
+    ["\\bof open paren (\\S+ sub \\S+) close paren", "of $1"]
+  ]
+}

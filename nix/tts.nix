@@ -1,7 +1,7 @@
 { ... }:
 {
   perSystem =
-    { pkgs, lib, ... }:
+    { pkgs, lib, mathSpeech, ... }:
     let
       # Kokoro's weights, config and voice packs, pinned to one revision of
       # the model repository.
@@ -54,12 +54,12 @@
       tts = ../contrib/tts.py;
 
       # A page's units, its headings, paragraphs and list items, as JSON from
-      # a derivation that needs only Python. Reading it is import from
-      # derivation: evaluation waits for the page, which comes from the built
-      # book, and needs allow-import-from-derivation.
+      # a derivation that needs only Python and math-speech. Reading it is
+      # import from derivation: evaluation waits for the page, which comes from
+      # the built book, and needs allow-import-from-derivation.
       unitsJson =
         page:
-        pkgs.runCommand "units.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+        pkgs.runCommand "units.json" { nativeBuildInputs = [ pkgs.python3 mathSpeech ]; } ''
           python ${tts} units ${lib.escapeShellArg page} > $out
         '';
       # The same JSON, addressed by its content, so that a change to the page

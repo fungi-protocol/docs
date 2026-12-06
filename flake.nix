@@ -14,6 +14,7 @@
       ];
 
       imports = [
+        ./nix/math-speech.nix
         ./nix/mermaid.nix
         ./nix/preprocessors.nix
         ./nix/site.nix

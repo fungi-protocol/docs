@@ -55,6 +55,10 @@ P_SCOPE = {"applet", "button", "caption", "html", "marquee", "object", "table", 
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # The items of lists, read with a full stop at their end.
 ITEMS = {"li", "dt", "dd"}
+# Kokoro reads a lone "a" as the article unless told how to say the letter.
+# math-speech marks the letter, as `[a](/ˈA/)`, for each identifier "a" or "A".
+SAID_A = re.compile(r"\[([aA])\]\(/ˈA/\)")
+
 # The endings a unit needs no full stop after, before any closing quotes or
 # brackets. misaki, which turns text into phonemes for Kokoro, voices each of
 # them (misaki.en.PUNCTS) and drops punctuation outside that set, so a unit
@@ -301,14 +305,15 @@ def unread(data):
     return "".join(out)
 
 
-def words(node):
-    """Return the text of node without nested units or blocks, images,
-    footnote references, formulas, symbols such as emoji, struck-out text, or
-    a link whose text is its own URL, and without the space they leave
-    before closing punctuation or the punctuation they leave at the start. A
-    `<br>` is a space.
+def words(node, say):
+    """Return the text of node, with each formula as `say` reads its TeX,
+    without nested units or blocks, images, footnote references, symbols such
+    as emoji, formulas that have no TeX, struck-out text, or a link whose text
+    is its own URL, and without the space they leave before closing
+    punctuation or the punctuation they leave at the start. A `<br>` is a
+    space.
     """
-    out = " ".join(spans(node).split())
+    out = " ".join(spans(node, say).split())
 
     def gap(match):
         after = out[match.end():match.end() + 1]
@@ -329,7 +334,7 @@ def closing(c):
     return unicodedata.category(c) in ("Pe", "Pf") or c in ".,;:!?…"
 
 
-def spans(node):
+def spans(node, say):
     """Return the text of node for words(), with DROPPED in place of each
     inline it drops."""
     out = []
@@ -341,13 +346,17 @@ def spans(node):
             continue
         if child.tag == "br":
             out.append(" ")
+        elif "katex-src" in child.classes():
+            # The reading keeps a formula's text, as of \text, as the page
+            # shows it, which is read as the page's other text is.
+            out.append(unread(say(child.attrs.get("value") or "")))
         elif apart(child):
             # A block, unlike an inline, is between words.
             out.append(f" {DROPPED} ")
         elif dropped(child):
             out.append(DROPPED)
         else:
-            out.append(spans(child))
+            out.append(spans(child, say))
     return "".join(out)
 
 
@@ -380,7 +389,9 @@ def unread_text(main, reads):
     def reach(node):
         reached.add(id(node))
         for child in node.children:
-            if isinstance(child, Node) and not apart(child) and not never_read(child):
+            # A formula reads its TeX in place of its elements.
+            if isinstance(child, Node) and not apart(child) and not never_read(child) and \
+                    "katex-src" not in child.classes():
                 reach(child)
 
     for node in reads:
@@ -433,8 +444,9 @@ def stops(node):
 
 def units(page):
     """Return the headings, list items and paragraphs of the page's `<main>`
-    as plain text, each with its heading level, 0 if it is not a heading, a
-    heading's title, and the index in elements() of the element it reads.
+    as plain text, formulas read as words, each with its heading level, 0 if
+    it is not a heading, a heading's title, and the index in elements() of
+    the element it reads.
     It fails on text that no unit reads, as raw HTML may hold.
     """
     main = parse(page)
@@ -443,17 +455,40 @@ def units(page):
     reads = elements(main)
     if lost := unread_text(main, reads):
         raise Unread(f"text no unit reads: {lost[0]!r}")
+    # The formulas that are read, gathered by reading each as nothing, so that
+    # those the narration leaves out, as in tables or footnotes, are never
+    # parsed.
+    found = {}
+    for node in reads:
+        words(node, lambda tex: found.setdefault(tex, ""))
+    speech = spoken(list(found))
     out = []
     for index, node in enumerate(reads):
-        wording = words(node)
+        wording = words(node, speech.get)
         # A unit without letters or digits has nothing for Kokoro to read.
         if any(c.isalnum() for c in wording):
             level = int(node.tag[1]) if node.tag in HEADINGS else 0
             unit = full_stop(wording) if stops(node) else wording
             # A heading's title is its text without the full stop added above.
-            out.append({"level": level, "title": wording if level else "",
+            out.append({"level": level, "title": SAID_A.sub(r"\1", wording) if level else "",
                         "text": unit, "element": index})
     return out
+
+
+def spoken(tex):
+    """Return the English reading of each formula, by its TeX.
+
+    One run of math-speech, from contrib/math-speech, reads them all. It
+    returns the punctuation that ends a formula separately, which is read
+    after it, as the sentence's.
+    """
+    if not tex:
+        return {}
+    out = subprocess.run(["math-speech"], input=json.dumps(tex),
+                         stdout=subprocess.PIPE, text=True, check=True).stdout
+    # A formula of punctuation alone reads as nothing, which words() drops with
+    # the space before it.
+    return {t: (r["speech"] or DROPPED) + r["after"] for t, r in zip(tex, json.loads(out), strict=True)}
 
 
 def timings(units, durations):

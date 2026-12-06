@@ -5,6 +5,7 @@
       pkgs,
       lib,
       fontconfig,
+      mathSpeech,
       mermaidSvgs,
       narration,
       narrationUnits,
@@ -94,7 +95,7 @@
         inherit site;
         book =
           pkgs.runCommand "book-tests"
-            { nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.hypothesis ps.pytest ps.pyyaml ])) ]; }
+            { nativeBuildInputs = [ mathSpeech (pkgs.python3.withPackages (ps: [ ps.hypothesis ps.pytest ps.pyyaml ])) ]; }
             ''
               cd ${../contrib}
               pytest -p no:cacheprovider

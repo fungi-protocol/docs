@@ -1,5 +1,8 @@
+import html
 import json
 from functools import reduce
+import re
+import subprocess
 
 import pytest
 from hypothesis import given, strategies as st
@@ -13,6 +16,18 @@ def page(body):
 
 def text(body):
     return "\n".join(u["text"] for u in tts.units(page(body)))
+
+
+def katex(tex, display=False):
+    """A formula as mdbook-katex writes it with MathML and its source. The
+    annotation holds the TeX as markdown leaves it, without the backslash
+    before punctuation."""
+    parsed = re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", tex)
+    math = (f'<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML">'
+            f'<semantics><mrow></mrow><annotation encoding="application/x-tex">{html.escape(parsed)}</annotation>'
+            f'</semantics></math></span><span class="katex-html" aria-hidden="true">drawn</span></span>')
+    math = f'<span class="katex-display">{math}</span>' if display else math
+    return f'<data class="katex-src" value="{html.escape(tex)}">{math}</data>'
 
 
 def test_headings_paragraphs_and_list_items_are_units():
@@ -106,9 +121,152 @@ def test_reads_a_line_break_as_a_space_and_keeps_literal_spaces():
     assert text("<p>A line<br>break and <code>foo . bar</code> .</p>") == "A line break and foo . bar ."
 
 
-def test_drops_formulas():
-    katex = '<span class="katex"><span class="katex-html" aria-hidden="true">x</span></span>'
-    assert text(f"<p>A fee of {katex} per input.</p>") == "A fee of per input."
+def test_reads_inline_and_display_math():
+    body = f"<p>A fee of {katex('f')} per input.</p>\n<p>{katex('x = y', True)}</p>"
+    assert text(body) == "A fee of f per input.\nx equals y"
+
+
+def test_reads_display_math_inside_a_list_item():
+    assert text(f"<ol>\n<li>A bound: {katex('x = y', True)}</li>\n</ol>") == "A bound: x equals y."
+
+
+def test_reads_the_source_not_the_annotation():
+    # $u \in \{0, 1\}$ as mdbook-katex writes it: the annotation has lost
+    # the backslashes that markdown drops.
+    body = ('<p><data class="katex-src" value="u &#92;in &#92;{0, 1&#92;}"><span class="katex">'
+            '<span class="katex-mathml"><math><semantics><mrow></mrow><annotation encoding="application/x-tex">'
+            'u \\in {0, 1}</annotation></semantics></math></span></span></data></p>')
+    assert text(body) == "u is a member of the set 0 comma 1"
+
+
+def test_reads_commands_only_katex_defines():
+    assert text(f"<p>{katex(r'x \in \R')}, {katex(r'\empty')}.</p>") == (
+        "x is a member of the real numbers, empty set.")
+    assert text(f"<p>{katex(r'\color{red}{x}')}</p>") == "x"
+    assert "max" in text(f"<p>{katex(r'\argmax_x f(x)')}</p>")
+    assert "2" in text(f"<p>{katex(r'\ce{H2O}')}</p>")
+
+
+def test_drops_a_formula_without_its_source():
+    drawn = '<span class="katex"><span class="katex-html" aria-hidden="true">x</span></span>'
+    assert text(f"<p>A fee of {drawn} per input.</p>") == "A fee of per input."
+
+
+def test_reads_math_in_a_heading_and_a_link():
+    body = (f'<h2 id="b">Bound {katex("a")}</h2>\n'
+            f'<p>See <a href="https://example.com">set {katex("D")}</a>.</p>')
+    assert [(u["level"], u["title"], u["text"]) for u in tts.units(page(body))] == [
+        (2, "Bound a", "Bound [a](/ˈA/)."),
+        (0, "", "See set D."),
+    ]
+
+
+def test_reads_a_capital_a_in_a_heading_as_itself():
+    [unit] = tts.units(page(f'<h2 id="s">Set {katex("A")}</h2>'))
+    assert (unit["title"], unit["text"]) == ("Set A", "Set [A](/ˈA/).")
+
+
+def test_reads_punctuation_that_ends_a_formula_after_it():
+    assert text(f"<p>{katex('x,')} then {katex('y;.')}</p>") == "x, then y;."
+    assert text(f"<p>{katex('x.,')}</p>") == "x.,"
+
+
+def test_does_not_read_a_spacing_command_as_punctuation():
+    body = f"<p>{katex(r'x\,', True)}</p>\n<p>{katex(r'y\;.', True)}</p>"
+    assert text(body) == "x\ny."
+
+
+def test_ends_a_formula_at_punctuation_after_a_line_break():
+    assert text(f"<p>{katex(r'x \\,', True)}</p>") == "x,"
+
+
+def test_reads_the_number_and_the_full_stop_of_a_number_ending_a_formula():
+    assert text(f"<p>{katex('n = 3f + 1.', True)}</p>") == "n equals 3 f plus 1."
+
+
+def test_ends_a_formula_at_punctuation_after_other_commands():
+    assert text(f"<p>{katex(r'x \bigr .,', True)}</p>") == "x,"
+    assert text(f"<p>{katex(r'x \\\,', True)}</p>") == "x"
+    assert text(f"<p>{katex(r'\displaystyle x,', True)}</p>") == "x,"
+
+
+def test_reads_a_formula_of_punctuation_only_without_a_space_before_it():
+    assert text(f"<p>A word {katex(',')} next.</p>") == "A word, next."
+
+
+@pytest.mark.parametrize("tex, speech", [
+    (r"\text{aaa and a-priori}", "aaa and a-priori"),
+    (r"\texttt{recovery-proposal}", "recovery-proposal"),
+    (r"\text{the user's balance}", "the user’s balance"),
+    (r"\text{50\%}", "50%"),
+    (r"\text{e.g. (optional)}", "e.g. (optional)"),
+    (r"\text{pre\textbf{fix}}", "prefix"),
+    (r"\text{re}\text{do}", "redo"),
+    ("\\text{\U0001F916 done}", "done"),
+    (r"\text{[x](/y/)}", "[x] (/y/)"),
+    # ClearSpeak's words are fixed, the text never.
+    (r"\text{n-ary function, the metric of}", "n-ary function, the metric of"),
+])
+def test_reads_text_as_the_page_shows_it(tex, speech):
+    assert text(f"<p>{katex(tex)}</p>") == speech
+
+
+def test_reads_a_hyphen_in_math_as_minus():
+    assert text(f"<p>{katex(r'a-b')}</p>") == "[a](/ˈA/) minus b"
+
+
+@pytest.mark.parametrize("tex, speech", [
+    (r"\begin{aligned} x &= y, \\ z &= w. \end{aligned}",
+     "2 lines Line 1: x equals y Line 2: z equals w."),
+    (r"\begin{cases} 1, & x>0, \\ 0, & \text{otherwise}. \end{cases}",
+     "2 cases Case 1: 1 comma x is greater than 0 Case 2: 0 comma otherwise."),
+    (r"x^2,\;", "x raised to the power 2,"),
+    (r"1\text{.}", "1."),
+    (r"x = {y.}", "x equals y."),
+    (r"x.~", "x."),
+    (r"x.\ ", "x."),
+    (r"x.{}", "x."),
+])
+def test_reads_the_punctuation_that_ends_a_table_or_precedes_spacing_as_the_sentences(tex, speech):
+    assert text(f"<p>{katex(tex, True)}</p>") == speech
+
+
+def test_keeps_the_empty_delimiter_and_a_control_space():
+    assert text(f"<p>{katex(r'\left. x \right.', True)}</p>") == "x"
+    assert text(f"<p>{katex(r'x\ ', True)}</p>") == "x"
+    assert text(f"<p>{katex(r'\left\{ x \right.', True)}</p>") == "open brace x"
+
+
+def test_does_not_read_formulas_in_tables_or_footnotes():
+    """math-speech fails on a macro it lacks, which a table or footnote may
+    hold without being read."""
+    macro = katex(r"\noSuchMacro{x}")
+    body = (f"<p>Text.</p>\n<table><tr><td>{macro}</td></tr></table>\n"
+            f'<ol class="footnote-definition">\n<li id="footnote-a">\n<p>{macro}</p>\n</li>\n</ol>')
+    assert text(body) == "Text."
+
+
+def test_fails_on_an_unknown_macro_it_reads(capfd):
+    with pytest.raises(subprocess.CalledProcessError):
+        text(f"<p>Read {katex(r'\noSuchMacro{x}')}.</p>")
+    assert "Undefined control sequence \\noSuchMacro" in capfd.readouterr().err
+
+
+def test_reads_a_variable_a_as_the_letter():
+    assert text(f"<p>{katex(r'a \in A', True)}</p>") == "[a](/ˈA/) is a member of [A](/ˈA/)"
+
+
+def test_reads_the_article_a_as_the_article():
+    body = (f"<p>{katex(r'a \subseteq B')}, {katex(r'a \notin B')}, {katex(r'A \nsubseteq B')}"
+            f" and {katex(r'\text{a coin}')}.</p>")
+    assert text(body) == (
+        "[a](/ˈA/) subset of or equal to B, [a](/ˈA/) is not a member of B,"
+        " [A](/ˈA/) neither a subset of nor equal to B and a coin.")
+
+
+def test_reads_an_identifier_a_as_the_letter_after_other_words():
+    assert text(f"<p>{katex('x = A', True)}</p>") == "x equals [A](/ˈA/)"
+    assert text(f"<p>{katex('a', True)}</p>") == "[a](/ˈA/)"
 
 
 def test_does_not_read_symbols_by_name():
@@ -139,6 +297,8 @@ def test_leaves_kokoro_the_symbols_it_reads_and_drops_the_rest():
     ("<p>Before<hr>After</p>", "After"),
     ("<p>Text <table><tr><td>x</td></tr></table> more</p>", "more"),
     ("<p>Outer <p>Inner</p> tail</p>", "tail"),
+    # A formula reads its TeX, not the text inside its element.
+    ('<p>x <data class="katex-src" value="y">visible</data> z</p>', "visible"),
 ])
 def test_fails_on_text_no_unit_reads(body, lost):
     with pytest.raises(tts.Unread, match=f"^text no unit reads: '{lost}'$"):
@@ -289,6 +449,57 @@ def test_a_heading_keeps_its_text_and_gains_one_full_stop_at_most(tail):
     assert unit["title"] == shown
     assert unit["text"] in (shown, shown + ".")
     assert tts.full_stop(unit["text"]) == unit["text"]
+
+
+# Formulas from the draft chapters, with how they are read.
+FORMULAS = [
+    (r"\sum_{i=1}^n f(x_i)", "the sum from i equals 1 to n of f of x sub i"),
+    (r"M = \sum_j M_j", "M equals the sum over j of M sub j"),
+    (r"\sum_{h \le d} \binom{|X|}{h}",
+     "the sum over h is less than or equal to d of the absolute value of X choose h"),
+    (r"\lfloor (n-1)/3 \rfloor",
+     "left floor open paren n minus 1 close paren divided by 3 right floor"),
+    (r"\frac{n(n-1)}{2}", "n times open paren n minus 1 close paren over 2"),
+    (r"U = \bigcup_{i \in I} O(i)", "U equals the union over i is a member of I of O of i"),
+    (r"I' = I \setminus D'", "I prime equals I set minus D prime"),
+    (r"(S\setminus K)\mathbin{\triangle}(T\setminus K)=S\mathbin{\triangle}T",
+     "open paren S set minus K close paren white up pointing triangle open paren T set minus K"
+     " close paren equals S white up pointing triangle T"),
+    (r"|H_x|>f\ \Longrightarrow\ Q\cap H_x\neq\varnothing",
+     "the absolute value of H sub x is greater than f implies Q intersection H sub x"
+     " is not equal to empty set"),
+    (r"X \sim \text{Binomial}(n_s, A_0 / N)",
+     "X tilde Binomial open paren n sub s comma [A](/ˈA/) sub 0 divided by N close paren"),
+    (r"H(\texttt{fungi/accept}, \mathit{sid})",
+     "H of open paren fungi/accept comma sid close paren"),
+    (r"T_{\mathrm{rec}}(\text{signatures}, 0)",
+     "T sub rec of open paren signatures comma 0 close paren"),
+    (r"\mathcal I(b)=\mathcal I(D(b))", "script I of b equals script I of D of b"),
+    (r"E = \{A, B, C, D\}", "E equals the set [A](/ˈA/) comma B comma C comma D"),
+    (r"u_2 \in \{0, 1\}", "u sub 2 is a member of the set 0 comma 1"),
+    (r"x_i \oplus x_j", "x sub i circled plus x sub j"),
+    (r"a\preceq b", "[a](/ˈA/) precedes or equals b"),
+    (r"F\sqsubseteq G", "F square image of or equal to G"),
+    (r"2(f+1)\Delta", "2 times open paren f plus 1 close paren times Delta"),
+    (r"\eta = \min_{a \in I} f_a",
+     "eta equals min over [a](/ˈA/) is a member of I of f sub [a](/ˈA/)"),
+    (r"\mathrm{SHA256}(\mathit{tag}) \Vert m",
+     "SHA 256 times open paren tag close paren double vertical bar m"),
+    (r"\mathrm{SHA256}(\mathit{s} \| \mathit{id})",
+     "SHA 256 times open paren s double vertical bar id close paren"),
+    (r"\lVert x \rVert", "the norm of x"),
+    (r"\boldsymbol{x} + \bm{y}", "bold italic x plus bold italic y"),
+    (r"\cancel{x}", "crossed out x"),
+    (r"a \coloneqq b", "[a](/ˈA/) colon equals b"),
+    (r"\bigoplus_i x_i", "the circled plus over i of x sub i"),
+    (r"\argmax_x f(x)", "arg max over x of f of x"),
+    (r"\llbracket P \rrbracket", "open double bracket P close double bracket"),
+]
+
+
+@pytest.mark.parametrize("tex, speech", FORMULAS)
+def test_reads_formulas(tex, speech):
+    assert text(f"<p>{katex(tex, True)}</p>") == speech
 
 
 UNITS = [
