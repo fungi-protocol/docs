@@ -5,7 +5,8 @@ For each page it is given, it inserts a block of audio elements right before
 <main>, out of the chapter's text, one for each voice whose AUDIO_DIR/<voice>/<name>.mp3
 exists, as nix/tts.nix renders them, with the timings of each section from
 AUDIO_DIR/<voice>/<name>.json, which must exist with it. A page whose text
-was not rendered, like the generated contents page, gets none.
+was not rendered, like the generated contents page, gets none. It also marks
+each unit's element with its index as data-unit, for the player to find.
 
 It lives apart from tts.py, which renders the audio, so that changing the
 player does not re-render the book.
@@ -59,16 +60,42 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
+def stamp(page, units):
+    """Return the page with data-unit="<i>" in the start tag of the element
+    of units[i], or on a span around it if it is a run of text, read from
+    the same page that gave the units."""
+    nodes = tts.elements(tts.parse(page))
+    # An element takes the attribute right after its tag name, the one place
+    # in a start tag found without reading its attributes. A run of text
+    # takes a <span> around it.
+    inserts = []
+    for i, unit in enumerate(units):
+        node = nodes[unit["element"]]
+        if isinstance(node, tts.Run):
+            inserts += [(node.start, f'<span data-unit="{i}">'), (node.stop, "</span>")]
+        else:
+            inserts.append((node.start + 1 + len(node.tag), f' data-unit="{i}"'))
+    # From the end of the page, so that each insertion leaves the offsets
+    # before it.
+    for at, text in sorted(inserts, key=lambda insert: insert[0], reverse=True):
+        page = page[:at] + text + page[at:]
+    return page
+
+
 def narrate(page, units, audio_dir, prefix):
-    """Return the page with its players right before <main>, so that the
-    page holds the same units, or unchanged if it has none to add."""
+    """Return the page with its elements marked and its players right before
+    <main>, so that the page holds the same units, or unchanged if it has
+    none to add."""
     main = tts.parse(page)
     if not units or main is None:
         return page
     players = block(units, audio_dir, prefix)
     if not players:
         return page
-    return page[:main.start] + players + page[main.start:]
+    # Every unit's element starts after <main>, so marking them leaves where
+    # it starts.
+    stamped = stamp(page, units)
+    return stamped[:main.start] + players + stamped[main.start:]
 
 
 def main():

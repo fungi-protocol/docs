@@ -7,7 +7,7 @@
   --narration-moss: #8f9f62;
 }
 
-/* Room below the text, so the player covers nothing focused. */
+/* Room below the text, so the player covers nothing focused or marked. */
 .narration-open {
   scroll-padding-block-end: var(--narration-room);
 }
@@ -169,10 +169,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.narration-here,
 .narration-rate {
   flex: none;
   padding: 4px 6px;
   border-radius: 6px;
+}
+
+.narration-rate {
   font-variant-numeric: tabular-nums;
 }
 
@@ -203,11 +207,66 @@
   outline-offset: 2px;
 }
 
-.narration-capsule :is(.narration-skip, .narration-rate, .narration-close, .narration-voice):hover {
+.narration-capsule :is(.narration-skip, .narration-here, .narration-rate, .narration-close, .narration-voice):hover {
   background: var(--theme-hover);
 }
 
 .narration-toggle.narration-active {
+  color: var(--narration-moss);
+}
+
+/* The paragraph being read. The shadow carries the tint out to the outline. */
+.narration-open .narration-current {
+  --narration-tint: color-mix(in srgb, var(--narration-moss) 10%, transparent);
+  outline: 2px solid var(--narration-moss);
+  outline-offset: 4px;
+  border-radius: 2px;
+  background: var(--narration-tint);
+  box-shadow: 0 0 0 4px var(--narration-tint);
+}
+
+/* A button in the margin of each paragraph that plays from it, or of the
+   wrapper narration.js puts around a heading and its button. */
+.narration-unit,
+.narration-heading {
+  position: relative;
+}
+
+.narration-from {
+  display: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -32px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  opacity: 0.25;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+li > .narration-from {
+  inset-inline-start: -56px;
+}
+
+.narration-open .narration-from {
+  display: grid;
+  place-items: center;
+}
+
+.narration-from svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.narration-from:hover,
+:is(.narration-unit, .narration-heading):hover > .narration-from {
+  opacity: 1;
   color: var(--narration-moss);
 }
 
@@ -225,6 +284,12 @@
   }
   .narration-time {
     margin-inline-end: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .narration-from {
+    transition: none;
   }
 }
 
@@ -248,7 +313,8 @@
   .narration-mark-active::before {
     background: Highlight;
   }
-  .narration-capsule :is(button, select, input):focus-visible {
+  .narration-capsule :is(button, select, input):focus-visible,
+  .narration-open .narration-current {
     outline-color: Highlight;
   }
   .narration-play {
@@ -259,6 +325,7 @@
 @media print {
   .narration-capsule,
   .narration-toggle,
+  .narration-from,
   .narration {
     display: none !important;
   }

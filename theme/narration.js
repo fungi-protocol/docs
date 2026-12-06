@@ -1,6 +1,7 @@
 // Replaces the audio elements contrib/narration.py puts at the top of a
 // chapter with a player that floats at the bottom of the page, opened from
-// the menu bar. Without JavaScript the plain audio elements stay.
+// the menu bar, and marks the paragraph being read. Without JavaScript the
+// plain audio elements stay.
 (function () {
   "use strict";
 
@@ -86,6 +87,15 @@
   const sources = new Map(audios.map((a) => [a.dataset.voice, a.getAttribute("src")]));
   // Each voice's sections, with the start and end of each and of its units.
   const timings = new Map(audios.map((a) => [a.dataset.voice, JSON.parse(a.dataset.sections)]));
+  const elements = new Map(Array.from(document.querySelectorAll("main [data-unit]"), (n) => [Number(n.dataset.unit), n]));
+  // A heading's button sits beside it, out of its name, in a wrapper made
+  // now: moving the heading when the player opens would drop a caret in it.
+  for (const node of elements.values())
+    if (/^H\d$/.test(node.tagName)) {
+      const wrapper = element("div", "narration-heading");
+      node.replaceWith(wrapper);
+      wrapper.append(node);
+    }
   const heading = document.querySelector("main h1")?.textContent.trim();
   const chapter = heading || document.title;
   const page = location.pathname;
@@ -94,15 +104,28 @@
   let voice = voices.includes(savedVoice) ? savedVoice : voices[0];
   let speed = SPEEDS.includes(savedSpeed) ? savedSpeed : 1;
   let sections = [];
+  let units = [];
   block.hidden = true;
 
   function useVoice(v) {
     voice = v;
     sections = timings.get(v);
+    units = sections.flatMap((s) => s.paragraphs);
   }
   useVoice(voice);
 
   const last = (list, t) => list.findLast((x) => x.start <= t + EPSILON) || list[0];
+
+  // A place in the text, the same in every voice: a unit and how far into it.
+  function placeAt(t) {
+    const unit = last(units, t);
+    if (!unit) return { time: t };
+    return { id: unit.id, fraction: Math.min(1, Math.max(0, (t - unit.start) / (unit.end - unit.start || 1))) };
+  }
+  function timeOf(place) {
+    const unit = units.find((u) => u.id === place.id);
+    return unit ? unit.start + place.fraction * (unit.end - unit.start) : place.time || 0;
+  }
 
   const audio = new Audio();
   audio.preload = "metadata";
@@ -110,19 +133,19 @@
   let startAt = null;
   const now = () => (startAt === null ? audio.currentTime : startAt);
 
-  // Where the reader stopped on this page, kept with its voice and its
-  // audio's file name, which carries the hash of the audio, so that it
-  // resets when the voice or the audio changes.
-  const audioName = () => sources.get(voice).split("/").pop();
+  // Where the reader stopped on this page, kept with its audio's file name,
+  // the same in every voice, so that it resets when the text changes. The
+  // link's query, the hash of each voice's audio, is not part of it.
+  const audioName = () => new URL(sources.get(voice), location.href).pathname.split("/").pop();
   function remember() {
     if (!audio.src) return;
     if (audio.ended) forget("position-" + page);
-    else save("position-" + page, JSON.stringify({ audio: audioName(), voice, time: now() }));
+    else save("position-" + page, JSON.stringify({ audio: audioName(), ...placeAt(now()) }));
   }
   function recall() {
     try {
       const saved = JSON.parse(load("position-" + page));
-      return saved?.audio === audioName() && saved.voice === voice ? saved.time : 0;
+      return saved?.audio === audioName() ? timeOf(saved) : 0;
     } catch (e) {
       return 0;
     }
@@ -158,6 +181,9 @@
 
   const time = element("span", "narration-time");
   time.setAttribute("aria-hidden", "true");
+  const here = element("button", "narration-here");
+  here.textContent = "From here";
+  here.setAttribute("aria-label", "Play from here");
   const rate = element("select", "narration-rate", "Speed");
   for (const s of SPEEDS) {
     const option = new Option(s + "×", s, false, s === speed);
@@ -171,16 +197,16 @@
   const close = element("button", "narration-close", "Close narration");
   close.textContent = "×";
 
-  capsule.append(previous, play, next, track, time, rate);
+  capsule.append(previous, play, next, track, time, here, rate);
   if (voices.length > 1) {
     const select = element("select", "narration-voice", "Voice");
     for (const v of voices) select.append(new Option(v, v, false, v === voice));
     select.addEventListener("change", () => {
-      const at = now();
+      const place = placeAt(now());
       const resume = !audio.paused;
       useVoice(select.value);
       save("voice", voice);
-      setSource(at);
+      setSource(timeOf(place));
       follow();
       if (resume) start();
     });
@@ -207,11 +233,50 @@
     });
   }
 
-  // The current section and timeline mark, and what follows them.
+  // Whether a node shows above the player, in part or wholly.
+  function inView(node, wholly = false) {
+    const box = node.getBoundingClientRect();
+    const bottom = capsule.hidden ? innerHeight : capsule.getBoundingClientRect().top;
+    return wholly ? box.top >= 0 && box.bottom <= bottom : box.bottom > 0 && box.top < bottom;
+  }
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  function reveal(node) {
+    node?.scrollIntoView({ block: "nearest", behavior: motion.matches ? "auto" : "smooth" });
+  }
+
+  let gutter = false;
+  function addGutter() {
+    if (gutter) return;
+    gutter = true;
+    for (const [id, node] of elements) {
+      // Out of the tab order but in reach of a screen reader's cursor.
+      const button = element("button", "narration-from", "Play from here");
+      button.tabIndex = -1;
+      button.append(icon("play"));
+      button.addEventListener("click", () => playFrom(id));
+      node.classList.add("narration-unit");
+      if (/^H\d$/.test(node.tagName)) node.before(button);
+      else node.prepend(button);
+    }
+  }
+
+  // The current unit, section and timeline mark, and what follows them.
+  let current = null;
+  let lit = null;
   let section = null;
   let markList = [];
-  function follow() {
+  function follow(jump = false) {
     const t = now();
+    current = last(units, t) || null;
+    const node = current && elements.get(current.id);
+    if (node && node !== lit) {
+      lit?.classList.remove("narration-current");
+      node.classList.add("narration-current");
+      // The page follows the narration while the reader can see where it was.
+      if (!jump && !dragging && lit && inView(lit)) reveal(node);
+      lit = node;
+    }
+    if (jump) reveal(node);
     const s = last(sections, t) || null;
     if (s !== section) {
       section = s;
@@ -231,13 +296,15 @@
       navigator.mediaSession.metadata = new MediaMetadata({ title: section.title || chapter, album: chapter });
   }
 
-  function seek(t) {
+  // Explicit jumps bring their paragraph into view; dragging the slider
+  // waits for its release.
+  function seek(t, jump = true) {
     if (!isFinite(t)) return;
     t = Math.max(0, Math.min(t, audio.duration || Infinity));
     if (startAt !== null) startAt = t;
     else audio.currentTime = t;
     showTime(true);
-    follow();
+    follow(jump);
     describe();
     positionState();
   }
@@ -253,6 +320,55 @@
     if (next.getAttribute("aria-disabled") === "true") return;
     seek(sections[sections.indexOf(section) + 1].start);
   }
+  function playFrom(id) {
+    seek(timeOf({ id, fraction: 0 }));
+    start();
+  }
+
+  // The node a selection starts at. Chromium puts a screen reader's caret on
+  // a list, at the offset of an item.
+  function anchorOf(selection) {
+    const anchor = selection?.anchorNode;
+    return anchor?.nodeType === 1 ? anchor.childNodes[selection.anchorOffset] ?? anchor : anchor;
+  }
+
+  // The unit of a node: the first unit read inside it, as the heading at
+  // the start of a list item, or else the innermost unit holding it, a
+  // nested list item rather than the item around it.
+  function unitOf(node) {
+    const units = [...elements];
+    const inside = units.filter(([, n]) => node.contains(n)).map(([id]) => id);
+    if (inside.length) return Math.min(...inside);
+    return units.findLast(([, n]) => n.contains(node))?.[0] ?? null;
+  }
+
+  // The unit of the caret when it last was in the text. Focus moving into
+  // the player takes the caret along, and may scroll its unit out of view.
+  let caret = null;
+  document.addEventListener("selectionchange", () => {
+    const selection = getSelection();
+    const anchor = anchorOf(selection);
+    if (!anchor || capsule.contains(anchor)) return;
+    // A screen reader's caret on a paragraph's button focuses it, and Firefox
+    // then tabs from the top of the page, so the caret moves past it.
+    const button = anchor.closest?.(".narration-from");
+    if (button) return selection.collapse(button.nextSibling, 0);
+    caret = unitOf(anchor);
+  });
+
+  // From the keyboard or a screen reader, the unit of the caret; from a
+  // pointer, the unit holding the selection if it is in view, else the
+  // first one wholly in view, in the order they are read: a list item's unit
+  // comes before a heading's inside it in the page, but is read after it.
+  function hereId(keyboard) {
+    if (keyboard && caret !== null) return caret;
+    const anchor = anchorOf(getSelection());
+    const holder = anchor ? unitOf(anchor) : null;
+    if (holder !== null && inView(elements.get(holder))) return holder;
+    const ids = [...elements.keys()].sort((a, b) => a - b);
+    return ids.find((id) => inView(elements.get(id), true)) ?? current?.id;
+  }
+
   // A mark on the timeline at the start of each of the chapter's main
   // sections, those under its two shallowest heading levels, that jumps to
   // it. A mark closer than 2% to the one before is left out, so marks never
@@ -315,6 +431,7 @@
     // The audio loads when the player first opens, so a reader who never
     // opens it downloads none of it.
     if (!audio.src) setSource(recall());
+    addGutter();
     capsule.hidden = false;
     document.documentElement.classList.add("narration-open");
     toggle.setAttribute("aria-expanded", "true");
@@ -342,6 +459,10 @@
   play.addEventListener("click", () => (audio.paused ? start() : audio.pause()));
   previous.addEventListener("click", toPrevious);
   next.addEventListener("click", toNext);
+  here.addEventListener("click", (event) => {
+    const id = hereId(event.detail === 0);
+    if (id != null) playFrom(id);
+  });
   rate.addEventListener("change", () => {
     speed = Number(rate.value);
     audio.defaultPlaybackRate = audio.playbackRate = speed;
@@ -351,7 +472,8 @@
   timeline.addEventListener("pointerdown", () => (dragging = true));
   addEventListener("pointerup", () => (dragging = false));
   addEventListener("pointercancel", () => (dragging = false));
-  timeline.addEventListener("input", () => seek(Number(timeline.value)));
+  timeline.addEventListener("input", () => seek(Number(timeline.value), false));
+  timeline.addEventListener("change", () => follow(true));
   // The slider's keys, kept from mdbook, which turns the arrows into
   // chapter navigation.
   const keys = {

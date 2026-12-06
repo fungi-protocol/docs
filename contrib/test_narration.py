@@ -14,6 +14,9 @@ DIGEST = hashlib.sha256(b"mp3").hexdigest()[:16]
 
 BODY = "<h2>Trust scope</h2>\n<p>Every PSBT role inside it may observe the full PSBT.</p>"
 PAGE = page(BODY)
+STAMPED = page(
+    '<h2 data-unit="0">Trust scope</h2>\n'
+    '<p data-unit="1">Every PSBT role inside it may observe the full PSBT.</p>')
 
 
 def render(audio_dir, voice, text, sections="[]"):
@@ -37,7 +40,7 @@ def test_one_player_per_rendered_voice(tmp_path):
         f'data-sections="[]" src="tts/bf_emma/{mp3}?{DIGEST}"></audio></figure>\n'
         '</div>')
     result = narration.narrate(PAGE, tts.units(PAGE), tmp_path, "")
-    assert result == PAGE.replace("<main>", block + "<main>", 1)
+    assert result == STAMPED.replace("<main>", block + "<main>", 1)
 
 
 def test_player_carries_the_timings(tmp_path):
@@ -104,4 +107,37 @@ def test_cli_keeps_line_endings_and_non_ascii_text(tmp_path, monkeypatch):
     result = (tmp_path / "index.html").read_bytes().decode("utf-8")
     inserted = narration.block(units, audio, "")
     assert inserted
-    assert result == original.replace("<main>", inserted + "<main>", 1)
+    stamped = original.replace("<p>Every", '<p data-unit="0">Every')
+    assert result == stamped.replace("<main>", inserted + "<main>", 1)
+
+
+def stamped(body):
+    nodes = tts.units(page(body))
+    return narration.stamp(page(body), nodes)
+
+
+def test_stamps_each_unit_on_its_element():
+    assert stamped("<h2>One</h2>\n<p>Two.</p>\n<p>\u2014</p>\n<ul>\n<li>Three</li>\n</ul>") == page(
+        '<h2 data-unit="0">One</h2>\n<p data-unit="1">Two.</p>\n<p>\u2014</p>\n<ul>\n'
+        '<li data-unit="2">Three</li>\n</ul>')
+
+
+def test_stamps_after_the_tag_name():
+    assert stamped('<p title="a>b">Text.</p>') == page('<p data-unit="0" title="a>b">Text.</p>')
+    assert stamped("<p data-url=https://example.com/>Text.</p>") == page(
+        '<p data-unit="0" data-url=https://example.com/>Text.</p>')
+
+
+def test_stamps_a_run_of_text_with_a_span_around_it():
+    assert stamped("<ul>\n<li>Before\n<h1>Heading</h1>\nAfter</li>\n</ul>") == page(
+        '<ul>\n<li><span data-unit="0">Before\n</span><h1 data-unit="1">Heading</h1>'
+        '<span data-unit="2">\nAfter</span></li>\n</ul>')
+
+
+def test_stamps_units_read_out_of_document_order():
+    assert stamped("<ul>\n<li>\n<h1>Heading</h1>\ntext after</li>\n</ul>") == page(
+        '<ul>\n<li data-unit="1">\n<h1 data-unit="0">Heading</h1>\ntext after</li>\n</ul>')
+
+
+def test_stamps_through_unclosed_raw_html():
+    assert stamped("<p>One\n<p>Two.") == page('<p data-unit="0">One\n<p data-unit="1">Two.')
