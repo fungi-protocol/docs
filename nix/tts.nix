@@ -90,6 +90,22 @@
             python ${../contrib/speak.py} $textPath ${voice} $out
           '';
 
+      # Silence as long as the unit would take to read, for tests that need
+      # the narration's timings but not its voice. The voice at index i takes
+      # 1 + i/4 times as long, so that, as with Kokoro, no two voices share
+      # their timings.
+      silence =
+        voice: text:
+        let
+          pace = 1 + 0.25 * lib.lists.findFirstIndex (v: v == voice) null voices;
+          seconds = lib.max 1.0 (builtins.length (lib.splitString " " text) / 2.5) * pace;
+        in
+        pkgs.runCommand "silence-${voice}-${builtins.substring 0 12 (builtins.hashString "sha256" text)}.flac"
+          { nativeBuildInputs = [ pkgs.ffmpeg ]; }
+          ''
+            ffmpeg -loglevel error -f lavfi -i anullsrc=r=24000:cl=mono -t ${toString seconds} -f flac $out
+          '';
+
       # The page's units, read by `speak`, joined into one file per voice.
       render =
         speak: page: voice:
@@ -118,6 +134,7 @@
         narration = narrationWith kokoro;
         # A page's units as a file addressed by its content.
         inherit narrationUnits;
+        silentNarration = narrationWith silence;
       };
     };
 }
