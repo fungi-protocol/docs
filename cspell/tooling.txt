@@ -1,5 +1,6 @@
 # Repository tools, identifiers, and upstream authors
 cacheprovider
+charrefs
 DejaVu
 devshell
 DNSSEC
@@ -8,20 +9,25 @@ dylanowen
 fileset
 foldl
 fontconfig
+getpos
 Graphviz
 KaTeX
+Kokoro
 lzanini
 MathML
 mdBook
+misaki
 mmdc
 NixOS
 nixpkgs
 pkgs
 prerender
 prerendered
+PUNCTS
 pytest
 PyYAML
 stdenv
 svgs
 toplevel
 unfetched
+viewbox
