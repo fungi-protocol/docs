@@ -64,7 +64,7 @@ BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.m
 
 A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
 
-Moreover, a strict Combiner is no longer required to enforce that two PSBT share a unique identifier. Instead, the strict Combiner must ensure that the two PSBTs share a `PSBT_GLOBAL_SESSION_ID` -- which is already enforced by conflicting rule above. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
+Moreover, a strict Combiner is no longer required to enforce that two PSBTs share a unique identifier. Instead, the strict Combiner must ensure that the two PSBTs share a `PSBT_GLOBAL_SESSION_ID` -- which is already enforced by the conflict rule above. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
 
 #### Combining PSBTs
 
@@ -77,7 +77,7 @@ When `PSBT_GLOBAL_TX_UNORDERED` is set, the input and output maps are not distin
 Inputs or outputs with identical unique identifiers are merged by combining their key-value pairs with the stricter, idempotent combination [defined above](#strict-combiner). After merging the inputs and outputs that appear in both PSBTs, the strict Combiner additionally keeps the ones that appear in only one of them.
 The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect the counts of the combined input or output sets.
 
-The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]  `PSBT_GLOBAL_TX_MODIFIABLE` MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set.[^tx-modifiable-two]
+The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable] `PSBT_GLOBAL_TX_MODIFIABLE` MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set.[^tx-modifiable-two]
 
 Unordered PSBTs MUST be [ordered](#ordering-inputs-and-outputs). [^shuffle]
 
@@ -161,7 +161,7 @@ The tag keeps the identifier of an unordered PSBT distinct from the identifier o
 
 ### Divergence and SIGHASH flags
 
-Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL` , and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all] A strict Combiner MUST fail if the Has SIGHASH_SINGLE flag (bit 2) of `PSBT_GLOBAL_TX_MODIFIABLE` is set, or if any input carries a signature with any other sighash type.
+Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL`, and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all] A strict Combiner MUST fail if the Has SIGHASH_SINGLE flag (bit 2) of `PSBT_GLOBAL_TX_MODIFIABLE` is set, or if any input carries a signature with any other sighash type.
 
 If a signer uses `SIGHASH_ANYONECANPAY`, `SIGHASH_NONE` or `SIGHASH_SINGLE`, the signature stays valid for a family of transactions that do not have the same effects. At minimum, this makes the transaction ID malleable, so the transaction cannot be used with any protocol that needs pre-signed descendant transactions.
 
@@ -221,9 +221,9 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^tx-unordered]: This specification does not mark inputs and outputs unordered independently. No known use case requires that. `0x03` sets both bits: bit 0 (`0x01`) for inputs and bit 1 (`0x02`) for outputs, mirroring `PSBT_GLOBAL_TX_MODIFIABLE`. A later specification can allow either bit independently and still overlap this one when both are set.
 
-[^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the transaction effects after a sort.
+[^shuffle]: An unordered transaction may leak the sequence of actions that built the transaction. Depending on the application, this may be a privacy liability. An unordered transaction has the same transaction effects after a sort.
 
-[^variable-size]: Identifiers are opauqe but have variable size to allow for applications specific details. For example, stateless devices can include a message authentication code to authenticate their own contributions.
+[^variable-size]: Identifiers are opaque but have variable size to allow for application-specific details. For example, stateless devices can include a message authentication code to authenticate their own contributions.
 
 [^why-three]: Why three values instead of two? `0x00` and `0x01` each allow exactly one outcome: only explicit keys, or only derived keys. A PSBT that doesn't match fails at sort time instead of silently falling back to mixed mode. Mixed mode is opt-in by omission, and only then can the outcome depend on which keys happen to be present.
 
@@ -235,7 +235,7 @@ Rationale is given in the footnotes below, referenced from the specification whe
 
 [^tx-modifiable]: `PSBT_GLOBAL_TX_MODIFIABLE` does not restrict reordering of input or output maps, and MAY stay set after `PSBT_GLOBAL_TX_UNORDERED` is cleared.
 
-[^tx-modifiable-two]: An ommited `PSBT_GLOBAL_TX_MODIFIABLE` flag implies both inputs and outputs are frozen, however, empty fields do not conflict. In the worst case, a unmodifiable PSBT may be modifiable again. To prevent this, we require  `PSBT_GLOBAL_TX_MODIFIABLE` to be explicity present during the lifetime of concurrent transaction construction.
+[^tx-modifiable-two]: An omitted `PSBT_GLOBAL_TX_MODIFIABLE` flag implies both inputs and outputs are frozen, however, missing fields do not conflict. In the worst case, an unmodifiable PSBT may be modifiable again. To prevent this, we require `PSBT_GLOBAL_TX_MODIFIABLE` to be explicitly present during the lifetime of concurrent transaction construction.
 
 [^mixed-mode]: Mixed mode allows participants to fix the relative order of some of their own inputs and outputs with explicit sort keys while the PSBT is merged with other participants' contributions, whose keys are derived.
 
