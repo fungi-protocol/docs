@@ -117,12 +117,14 @@ If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input an
 
 ##### Derivation rules
 
+// TODO: the tags here have diverged from the ones in the unique identifier section. Would it be more readable to use the same python syntax and conventions?
+
 Sort keys are derived as:
 
 - `PSBT_IN_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
 - `PSBT_OUT_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_OUT_UNIQUE_ID)`
 
-where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDerivedSorting` and `H_ssid` with a tag of `ConcurrentPSBTSortSeed`.
+where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDerivedSorting` and `H_ssid` with a tag of `ConcurrentPSBTSessionID`.
 
 #### Mixed
 
