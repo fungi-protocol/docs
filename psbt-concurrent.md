@@ -58,30 +58,6 @@ The new field types for distributed PSBT construction are as follows:
 | Output Unique Identifier | `PSBT_OUT_UNIQUE_ID = TBD` | None | No key data | `<bytes unique identifier>` | 16 to 32 bytes. Universally unique identifier for output map identity under unordered output semantics. |
 | Output Sort Key | `PSBT_OUT_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 16 to 32 bytes, compared lexicographically to order outputs. |
 
-Example collaborative protocol (*N* wallets). Each wallet i adds its own inputs and outputs, then joins the PSBTs it receives from the other wallets. Once every wallet's inputs and outputs are present, wallets clear `PSBT_GLOBAL_TX_MODIFIABLE`, sort the inputs and outputs, clear `PSBT_GLOBAL_TX_UNORDERED`, and sign. The signed PSBT goes to the Combiner.
-
-// TODO mermiad diagram lables does not render right
-
-```mermaid
-flowchart LR
-    CC[Creator / Constructor] --> Pop
-
-    subgraph Wi ["Wallet i"]
-        direction LR
-        Pop[PSBT populated with Wallet i's inputs and outputs]
-        Pop -->|Send and join received PSBTs from other wallets| Join[PSBT populated with all wallets' inputs and outputs]
-        Join -->|Clear PSBT_GLOBAL_TX_MODIFIABLE| Final[PSBT with final inputs and outputs]
-        Final -->|Sort inputs and outputs, then clear PSBT_GLOBAL_TX_UNORDERED| Clear[Sorted inputs and outputs]
-        subgraph us ["Updater / Signer"]
-            SIG[Wallet i's signed PSBT]
-        end
-        Clear --> SIG
-    end
-
-    SIG --> OUT[Combiner]
-
-```
-
 ### Strict Combiner
 
 BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki#user-content-Combiner) resolve a key that has two different values by picking either one. That is safe when every PSBT shares the same unsigned transaction, because the worst outcome is an invalid signature. Once inputs and outputs can differ between copies, picking one value can change what the transaction spends or pays, and the result depends on the order in which copies were combined.
@@ -202,6 +178,32 @@ Clients convert to BIP 174 by carrying the new fields as proprietary fields, the
 While `PSBT_GLOBAL_TX_UNORDERED` is set, PSBTs MUST be combined only by a strict Combiner, not the BIP 174 Combiner. Once `PSBT_GLOBAL_TX_UNORDERED` is cleared, the PSBT is semantically the same as a BIP 370 or BIP 174 PSBT. The new fields need not be retained.
 
 For BIP 174, input unique identifiers may be extracted from the unsigned transaction in the global map. For BIP 370, they may be extracted from the input map (`PSBT_IN_PREVIOUS_TXID` and `PSBT_IN_OUTPUT_INDEX`). However, output unique identifiers MUST NOT be derived from the output maps (`PSBT_OUT_AMOUNT` and `PSBT_OUT_SCRIPT`). Instead, each output MUST be assigned a fresh, random `PSBT_OUT_UNIQUE_ID` as [defined above](#unique-identifiers-for-outputs).
+
+## Examples
+
+A collaborative transaction construction protocol between *N* participants. Each participant *i* adds its own inputs and outputs, then combines the PSBTs it receives from the others. Once every wallet's inputs and outputs are present, wallets clear `PSBT_GLOBAL_TX_MODIFIABLE`, sort the inputs and outputs, clear `PSBT_GLOBAL_TX_UNORDERED`, and sign.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420}}}%%
+flowchart TD
+    CC[Creator / Constructor] --> Pop
+
+    subgraph Wi ["Wallet i"]
+        direction TB
+        Pop["PSBT populated with<br/>Wallet i's inputs and outputs"]
+        Pop --> Join["Send and join received PSBTs<br/>from other wallets"]
+        Join --> Final["Clear PSBT_GLOBAL_TX_MODIFIABLE.<br/>PSBT with final inputs and outputs"]
+        Final --> Clear["Sort inputs and outputs,<br/>then clear PSBT_GLOBAL_TX_UNORDERED"]
+        subgraph us ["Updater / Signer"]
+            SIG["Wallet i's signed PSBT"]
+        end
+        Clear --> SIG
+    end
+
+    SIG --> OUT[Combiner]
+```
+
+
 
 ## Reference Implementation
 
