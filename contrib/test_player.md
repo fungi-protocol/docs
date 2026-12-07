@@ -1,6 +1,7 @@
 ---
 type: test
 status: stable
+readings: {oplus: '\mathbin{\text{xor}}'}
 ---
 
 # Player test
@@ -14,6 +15,9 @@ unit of it on the page.
 A fee of $f$ per input, with $n$ inputs, costs $n f$ in all.
 
 $x + y$ starts this paragraph, before any of its words.
+
+The narration reads $x \oplus y$ with the word this chapter declares for
+the symbol.
 
 $$
 n = 3f + 1

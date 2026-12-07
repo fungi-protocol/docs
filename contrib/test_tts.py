@@ -638,6 +638,80 @@ def test_narration_rejects_malformed_notation(tmp_path, monkeypatch, entries, er
     assert run.stderr == f"\\{error}\n"
 
 
+def with_readings(readings, body):
+    """A chapter's body led by its readings, as book.py writes them."""
+    return f'<div hidden data-readings="{html.escape(json.dumps(readings))}"></div>\n{body}'
+
+
+XOR = {"oplus": r"\mathbin{\text{xor}}"}
+
+
+def test_reads_a_symbol_as_its_chapter_declares():
+    formula = f"<p>{katex(r'x \oplus y', True)}</p>"
+    assert text(with_readings(XOR, formula)) == "x xor y"
+    assert text(formula) == "x circled plus y"
+
+
+def test_readings_element_is_not_narrated():
+    body = with_readings(XOR, "<p>Text.</p>")
+    assert text(body) == "Text."
+    assert [node.tag for node in tts.elements(tts.parse(page(body)))] == ["p"]
+
+
+def test_reads_the_readings_book_writes():
+    readings = {"lt": r'\text{"<&>"}', "oplus": "'", "S": r"\text{$}", "wedge": "\\text{and}\n"}
+    chapter = book.embed_readings(f"---\nreadings: {json.dumps(readings)}\n---\n\nText.\n")
+    assert "$" not in chapter.splitlines()[0]
+    assert tts.readings(tts.parse(page(chapter))) == readings
+
+
+def test_units_names_the_page_math_speech_fails_on(tmp_path, monkeypatch, capfd):
+    path = tmp_path / "chapter.html"
+    path.write_text(page(with_readings({"parcel": "x"}, "<p>Text.</p>")))
+    monkeypatch.setattr(tts.sys, "argv", ["tts.py", "units", str(path)])
+    with pytest.raises(SystemExit) as exited:
+        tts.main()
+    assert exited.value.code == f"{path}: math-speech failed"
+    assert capfd.readouterr().err == "\\parcel: no such command\n"
+
+
+def speak(monkeypatch, readings, tex="x"):
+    monkeypatch.setenv("READINGS", json.dumps(readings))
+    return subprocess.run(["math-speech"], input=json.dumps([tex]), capture_output=True, text=True)
+
+
+def test_rejects_a_reading_for_notation(tmp_path, monkeypatch):
+    notation(tmp_path, monkeypatch, {"covers": COVERS})
+    run = speak(monkeypatch, {"covers": r"\text{covers}"})
+    assert run.returncode == 1
+    assert run.stderr == "\\covers: a command of notation.json\n"
+
+
+@pytest.mark.parametrize("command", ["frac", "text"])
+def test_rejects_a_reading_for_a_command_that_is_not_a_symbol(monkeypatch, command):
+    run = speak(monkeypatch, {command: "x"})
+    assert run.returncode == 1
+    assert run.stderr == f"\\{command}: not a symbol\n"
+
+
+def test_rejects_a_reading_that_does_not_convert(monkeypatch):
+    run = speak(monkeypatch, {"oplus": r"\frac{x"})
+    assert run.returncode == 1
+    assert run.stderr == "\\oplus: the reading: Missing close brace\n"
+
+
+def test_rejects_a_reading_that_takes_an_argument(monkeypatch):
+    run = speak(monkeypatch, {"oplus": r"\text{xor} #1"})
+    assert run.returncode == 1
+    assert run.stderr == "\\oplus: the reading: You can't use 'macro parameter character #' in math mode\n"
+
+
+def test_reads_a_reading_of_the_double_bar(monkeypatch):
+    run = speak(monkeypatch, {"|": r"\mathrel{\text{parallel to}}"}, r"x \| y")
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout)[0]["speech"] == "x parallel to y"
+
+
 UNITS = [
     {"level": 0, "title": "", "text": "Lead."},
     {"level": 2, "title": "Trust scope", "text": "Trust scope."},

@@ -29,3 +29,7 @@ A display takes its arguments as `#1` to `#n`, and its reading uses each of
 them. `nix flake check` checks every entry, in the check `notation`.
 Give such notation its own command rather than reusing a standard one, so
 each chapter's symbols keep their meaning. Rerun `book.py` after editing it.
+
+A chapter can give a standard symbol its reading for that chapter in its
+front matter, e.g. `readings: {oplus: '\mathbin{\text{xor}}'}`. `notation.json`
+is for the commands the book defines.

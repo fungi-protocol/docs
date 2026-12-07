@@ -385,3 +385,45 @@ def test_assembly_without_notation_writes_empty_macros(tmp_path):
     root = chapter_root(tmp_path)
     book.assemble(root)
     assert (root / "src" / "macros.txt").read_text() == ""
+
+
+def readings_page(readings):
+    # JSON is YAML, which keeps the TeX and newlines in the values exact.
+    fields = f"type: Chapter\nstatus: stable\nreadings: {json.dumps(readings)}"
+    return f"---\n{fields}\n---\n\n# One\n"
+
+
+def test_check_accepts_readings():
+    book.check(
+        "one.md",
+        "---\ntype: Chapter\nstatus: stable\n"
+        "readings: {oplus: '\\mathbin{\\text{xor}}', '|': '\\mathbin{\\text{concatenated with}}'}\n"
+        "---\n\n# One\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "readings, error",
+    [
+        ("x", "readings must map commands to readings"),
+        ({"op-lus": "x"}, "readings: op-lus: not a command name"),
+        ({"oplus": 1}, "readings: oplus: needs a reading"),
+    ],
+)
+def test_check_rejects_readings(readings, error):
+    with pytest.raises(ValueError, match=re.escape(f"one.md: {error}")):
+        book.check("one.md", readings_page(readings))
+
+
+def test_assembly_embeds_the_readings(tmp_path):
+    root = chapter_root(tmp_path)
+    (root / "docs" / "one.md").write_text(readings_page({"oplus": r"\mathbin{\text{xor}}"}))
+    (root / "docs" / "sub" / "two.md").write_text(
+        "---\ntype: Chapter\nstatus: stable\n---\n\n# Two\n"
+    )
+    book.assemble(root)
+    assert (root / "src" / "one.md").read_text() == (
+        '<div hidden data-readings="{&quot;oplus&quot;: '
+        '&quot;\\\\mathbin{\\\\text{xor}}&quot;}"></div>\n\n# One\n'
+    )
+    assert (root / "src" / "sub" / "two.md").read_text() == "# Two\n"

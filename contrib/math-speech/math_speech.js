@@ -9,7 +9,9 @@
 // "words", it holds fixes to ClearSpeak's words, which never touch text, as
 // of \text, which is read as the page shows it. notation.json holds
 // the commands the book defines, read here by their readings and displayed by
-// mdbook-katex through book.py.
+// mdbook-katex through book.py. The env var READINGS holds the readings a
+// chapter declares for standard commands, as a JSON object; each must name a
+// symbol that exists and is not in notation.json, and must convert.
 //
 // With --check, read no formulas and report each command in notation.json
 // that:
@@ -45,6 +47,7 @@ const { STATE } = require('mathjax-full/js/core/MathItem.js');
 const sre = require('speech-rule-engine');
 const readings = require('./readings.json');
 const notation = process.env.NOTATION ? JSON.parse(fs.readFileSync(process.env.NOTATION, 'utf8')) : {};
+const chapter = process.env.READINGS ? JSON.parse(process.env.READINGS) : {};
 
 const packages = ['base', 'ams', 'newcommand', 'configmacros', 'boldsymbol', 'cancel', 'mathtools', 'color',
   'mhchem', 'textmacros'];
@@ -88,7 +91,7 @@ const declared = Object.fromEntries(entries.map(([name, { display, reading }]) =
 }));
 
 // The macros that formulas are read with.
-const macros = { ...standard, ...declared };
+const macros = { ...standard, ...chapter, ...declared };
 
 function texDocument(macros) {
   return mathjax.document('', {
@@ -301,7 +304,30 @@ function check() {
   process.exit(problems.length ? 1 : 0);
 }
 
+// Print one line per problem in READINGS and exit 1 if there is any.
+function checkReadings() {
+  const problems = [];
+  for (const [name, reading] of Object.entries(chapter)) {
+    if (mapping && Object.hasOwn(notation, name)) {
+      problems.push(`\\${name}: a command of notation.json`);
+      continue;
+    }
+    // A symbol converts alone, as \frac, which takes arguments, does not.
+    const alone = mathJaxError(standard, `\\${name}`);
+    if (alone !== null) {
+      problems.push(alone.id === 'UndefinedControlSequence'
+        ? `\\${name}: no such command` : `\\${name}: not a symbol`);
+      continue;
+    }
+    const err = mathJaxError(macros, reading);
+    if (err !== null) problems.push(`\\${name}: the reading: ${err.message}`);
+  }
+  for (const problem of problems) console.error(problem);
+  if (problems.length) process.exit(1);
+}
+
 if (process.argv[2] === '--check') check();
+if (process.env.READINGS) checkReadings();
 
 (async () => {
   if (malformations.length) throw new Error(malformations.join('\n'));

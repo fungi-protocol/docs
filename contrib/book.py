@@ -17,6 +17,7 @@ With --pages, it writes nothing and prints, as JSON, the pages mdbook
 renders from the introduction and the chapters.
 """
 import argparse
+import html
 import json
 import posixpath
 import re
@@ -37,6 +38,8 @@ NOTATION = "notation.json"
 # As set in book.toml, for mdbook-katex.
 MACROS = "macros.txt"
 COMMAND = re.compile(r"[A-Za-z]+")
+# A chapter may read a command given as a symbol, `\|` included.
+READABLE = re.compile(r"[A-Za-z]+|\|")
 GENERATED = ("README.md", "SUMMARY.md", CONTENTS)
 STATUSES = ("draft", "stable", "deprecated")
 RESERVED = ("index.md", "log.md")
@@ -56,7 +59,8 @@ def check(name, text):
     """A page must have a type and a status, and a draft the instant from
     which it is stale, where OKF makes both optional. Whether that instant
     has passed is not checked, so that a build does not depend on when it
-    runs."""
+    runs. A chapter may give, in `readings`, the reading of each standard
+    command it uses as a symbol, as TeX without arguments."""
     try:
         fields = frontmatter(text)
     except (yaml.YAMLError, ValueError) as e:
@@ -77,6 +81,30 @@ def check(name, text):
             raise ValueError(
                 f"{name}: a draft needs stale_after, an ISO 8601 instant with an offset"
             )
+    if "readings" in fields:
+        check_readings(name, fields["readings"])
+
+
+def check_readings(name, readings):
+    if not isinstance(readings, dict):
+        raise ValueError(f"{name}: readings must map commands to readings")
+    for command, reading in readings.items():
+        if not isinstance(command, str) or not READABLE.fullmatch(command):
+            raise ValueError(f"{name}: readings: {command}: not a command name")
+        if not isinstance(reading, str):
+            raise ValueError(f"{name}: readings: {command}: needs a reading")
+
+
+def embed_readings(text):
+    """The chapter's text, after its frontmatter, led by a hidden element
+    that carries its `readings`, if any, so that the rendered page does."""
+    readings = frontmatter(text).get("readings")
+    body = strip_frontmatter(text)
+    if not readings:
+        return body
+    # mdbook-katex would read a `$` in the attribute as math.
+    data = html.escape(json.dumps(readings, sort_keys=True)).replace("$", "&#36;")
+    return f'<div hidden data-readings="{data}"></div>\n\n{body}'
 
 
 def summary(index, pages):
@@ -203,7 +231,7 @@ def assemble(root):
         (out / name).write_text(text)
     for name, text in pages.items():
         (out / name).parent.mkdir(parents=True, exist_ok=True)
-        (out / name).write_text(strip_frontmatter(text))
+        (out / name).write_text(embed_readings(text))
 
 
 def main(argv=None):

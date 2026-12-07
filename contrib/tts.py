@@ -19,6 +19,7 @@ in OUT/<name>.json.
 """
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -442,11 +443,18 @@ def stops(node):
     return False
 
 
+def readings(node):
+    """Return the readings that the first `div` with `data-readings` under
+    node carries, as contrib/book.py writes them, or {} if there is none."""
+    div = first(node, lambda child: child.tag == "div" and "data-readings" in child.attrs)
+    return json.loads(div.attrs["data-readings"]) if div else {}
+
+
 def units(page):
     """Return the headings, list items and paragraphs of the page's `<main>`
     as plain text, formulas read as words, each with its heading level, 0 if
     it is not a heading, a heading's title, and the index in elements() of
-    the element it reads.
+    the element it reads. Formulas read as the chapter's readings declare.
     It fails on text that no unit reads, as raw HTML may hold.
     """
     main = parse(page)
@@ -461,7 +469,7 @@ def units(page):
     found = {}
     for node in reads:
         words(node, lambda tex: found.setdefault(tex, ""))
-    speech = spoken(list(found))
+    speech = spoken(list(found), readings(main))
     out = []
     for index, node in enumerate(reads):
         wording = words(node, speech.get)
@@ -475,16 +483,19 @@ def units(page):
     return out
 
 
-def spoken(tex):
-    """Return the English reading of each formula, by its TeX.
+def spoken(tex, readings=None):
+    """Return the English reading of each formula, by its TeX, with the
+    readings of standard commands that its chapter declares.
 
     One run of math-speech, from contrib/math-speech, reads them all. It
     returns the punctuation that ends a formula separately, which is read
-    after it, as the sentence's.
+    after it, as the sentence's. It runs when there are readings and no
+    formulas, so that it checks the readings.
     """
-    if not tex:
+    if not tex and not readings:
         return {}
-    out = subprocess.run(["math-speech"], input=json.dumps(tex),
+    env = {**os.environ, "READINGS": json.dumps(readings)} if readings else None
+    out = subprocess.run(["math-speech"], input=json.dumps(tex), env=env,
                          stdout=subprocess.PIPE, text=True, check=True).stdout
     # A formula of punctuation alone reads as nothing, which words() drops with
     # the space before it.
@@ -543,6 +554,9 @@ def main():
             page = f.read()
         try:
             print(json.dumps(units(page)))
+        except subprocess.CalledProcessError:
+            # math-speech has printed why.
+            sys.exit(f"{args[0]}: math-speech failed")
         except Unread as e:
             sys.exit(f"{args[0]}: {e}")
     elif command == "join" and len(args) >= 2:

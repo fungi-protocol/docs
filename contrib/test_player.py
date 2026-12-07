@@ -222,6 +222,10 @@ def test_the_narration_reads_formulas_in_words(fixture_units):
     assert re.match(r"A fee of \w+ per input, with \w+ inputs, costs ", fee[0]), fee
 
 
+def test_the_narration_reads_a_symbol_as_the_chapter_declares(fixture_units):
+    assert any("x xor y" in u for u in fixture_units), fixture_units
+
+
 def test_the_narration_reads_a_definition_list(fixture_units):
     assert "Term." in fixture_units and "A definition of the term." in fixture_units, fixture_units
 
