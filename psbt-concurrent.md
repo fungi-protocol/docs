@@ -77,7 +77,7 @@ When `PSBT_GLOBAL_TX_UNORDERED` is set, the input and output maps are not distin
 Inputs or outputs with identical unique identifiers are merged by combining their key-value pairs with the stricter, idempotent combination [defined above](#strict-combiner). After merging the inputs and outputs that appear in both PSBTs, the strict Combiner additionally keeps the ones that appear in only one of them.
 The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect the counts of the combined input or output sets.
 
-The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
+The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]  `PSBT_GLOBAL_TX_MODIFIABLE` MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set.[^tx-modifiable-two]
 
 Unordered PSBTs MUST be [ordered](#ordering-inputs-and-outputs). [^shuffle]
 
@@ -203,8 +203,6 @@ flowchart TD
     SIG --> OUT[Combiner]
 ```
 
-
-
 ## Reference Implementation
 
 Rust implementation: <https://github.com/fungi-protocol/concurrent-psbt/>
@@ -236,6 +234,8 @@ Rationale is given in the footnotes below, referenced from the specification whe
 [^sighash-all]: No known use case needs other sighash flags in a multiparty transaction of three or more participants. Specify a carve-out in a separate document if one appears, for example Kickstarter-style crowdfunding with `SIGHASH_ANYONECANPAY|SIGHASH_ALL` signing.
 
 [^tx-modifiable]: `PSBT_GLOBAL_TX_MODIFIABLE` does not restrict reordering of input or output maps, and MAY stay set after `PSBT_GLOBAL_TX_UNORDERED` is cleared.
+
+[^tx-modifiable-two]: An ommited `PSBT_GLOBAL_TX_MODIFIABLE` flag implies both inputs and outputs are frozen, however, empty fields do not conflict. In the worst case, a unmodifiable PSBT may be modifiable again. To prevent this, we require  `PSBT_GLOBAL_TX_MODIFIABLE` to be explicity present during the lifetime of concurrent transaction construction.
 
 [^mixed-mode]: Mixed mode allows participants to fix the relative order of some of their own inputs and outputs with explicit sort keys while the PSBT is merged with other participants' contributions, whose keys are derived.
 
