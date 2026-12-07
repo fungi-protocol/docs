@@ -162,20 +162,24 @@ Inputs and outputs MUST be sorted as defined [above](#ordering-inputs-and-output
 
 The unique identifier MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTUnordered`, of the concatenation of:
 
-// TODO: missing domain seperator for global session id
-
 1. the BIP 370 unique identifier of the sorted transaction
-2. `PSBT_GLOBAL_SESSION_ID`
-3. for each output, in sorted order, the BIP 340-style tagged hash of its `PSBT_OUT_UNIQUE_ID`, with the tag `ConcurrentPSBTOutputID`
+2. the field commitment of `PSBT_GLOBAL_SESSION_ID`
+3. for each output, in sorted order, the field commitment of its `PSBT_OUT_UNIQUE_ID`
 
 ```python
+bip_name = "BIP-???? (concurrent PSBTs) version 1"
+fields_tag = tagged_hash(bip_name, "PSBT field commitment")
+
+session_id_tag = tagged_hash(fields_tag, "PSBT_GLOBAL_SESSION_ID")
+output_id_tag = tagged_hash(fields_tag, "PSBT_OUT_UNIQUE_ID")
+
 def unique_id(psbt):
     sorted_psbt = sort(psbt)
     return tagged_hash(
         "ConcurrentPSBTUnordered",
         sorted_psbt.bip370_unique_id()
-        + psbt.session_id
-        + b"".join(tagged_hash("ConcurrentPSBTOutputID", out.unique_id) for out in sorted_psbt.outputs),
+        + tagged_hash(session_id_tag, psbt.session_id)
+        + b"".join(tagged_hash(output_id_tag, out.unique_id) for out in sorted_psbt.outputs),
     )
 ```
 
