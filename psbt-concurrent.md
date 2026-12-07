@@ -53,11 +53,9 @@ The new field types for distributed PSBT construction are as follows:
 
 ### New per-output types
 
-// TODO: missing output id length
-
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
-| Output Unique Identifier | `PSBT_OUT_UNIQUE_ID = TBD` | None | No key data | `<bytes unique identifier>` | Universally unique identifier for output map identity under unordered output semantics. |
+| Output Unique Identifier | `PSBT_OUT_UNIQUE_ID = TBD` | None | No key data | `<bytes unique identifier>` | 16 to 32 bytes. Universally unique identifier for output map identity under unordered output semantics. |
 | Output Sort Key | `PSBT_OUT_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 16 to 32 bytes, compared lexicographically to order outputs. |
 
 Example collaborative protocol (*N* wallets). Each wallet i adds its own inputs and outputs, then joins the PSBTs it receives from the other wallets. Once every wallet's inputs and outputs are present, wallets clear `PSBT_GLOBAL_TX_MODIFIABLE`, sort the inputs and outputs, clear `PSBT_GLOBAL_TX_UNORDERED`, and sign. The signed PSBT goes to the Combiner.
