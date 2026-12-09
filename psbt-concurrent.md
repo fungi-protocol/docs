@@ -2,17 +2,17 @@
 
 ## Abstract
 
-This document extends BIP 370 with new PSBT fields and rules for constructing transactions concurrently, so participants no longer need to agree on the order in which inputs and outputs are added. Inputs and outputs are treated as unordered sets instead of ordered lists, and a strict *Combiner* restricts the BIP 174 *Combiner* by failing on conflicting values while extending it to non-identical PSBTs that may overlap. An ordering procedure then produces a consistent PSBT that can be handled by the normal BIP 174 roles.
+This document extends BIP 370 with new PSBT fields and rules for constructing transactions concurrently, such that participants do not need to agree on the order in which inputs and outputs are added. Inputs and outputs are treated as unordered sets instead of ordered lists, and a strict *Combiner* restricts the BIP 174 *Combiner* by failing on conflicting values while extending it to non-identical PSBTs that may overlap. An ordering procedure then produces a consistent PSBT that can be handled by the normal BIP 174 roles.
 
 ## Motivation
 
-In a distributed system, it is easier to deliver messages without guaranteeing that the order of delivery is consistent across nodes. To build a transaction, participants need to agree on which inputs it spends, which outputs it creates, and how those inputs and outputs are ordered. They don't need to agree on the order in which those inputs and outputs were added.
+In a distributed system, it is easier to deliver messages without guaranteeing that the order of delivery is consistent across participants. To build a transaction, participants need to agree on which inputs it spends, which outputs it creates, and how those inputs and outputs are ordered. They don't need to agree on the order in which those inputs and outputs were added during the construction of the PSBT.
 
 ## Background
 
 ### BIP 174 Combiner
 
-BIP 174 defines *Combiner* functionality. Its purpose is to integrate information added by either the *Updater* or *Signer* roles to divergent copies of a PSBT. According to the specification, the Combiner is intended for PSBTs whose underlying unsigned transactions are identical.
+BIP 174 defines *Combiner* functionality. Its purpose is to integrate information added by either the *Updater* or *Signer* roles to divergent copies of a PSBT. The Combiner is intended for PSBTs whose underlying unsigned transactions are identical.
 
 ### BIP 370 Constructor
 
@@ -24,7 +24,7 @@ Bitcoin Core implements a [`joinpsbts`](https://bitcoincore.org/en/doc/32.0.0/rp
 
 `joinpsbts` is not idempotent with respect to inputs, as joining an identical PSBT will include the same inputs and will fail closed. It is also not idempotent with respect to outputs but unfortunately does not fail closed, potentially leading to overpaying.
 
-`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and replicas (participants' copies of the PSBT) that join the same PSBTs in a different order end up with different copies.
+`joinpsbts` shuffles inputs and outputs after merging, so it is neither associative nor commutative, and participants that join the same PSBTs in a different order end up with different copies.
 
 A deterministic sort would make `joinpsbts` associative and commutative, but it doesn't fix output idempotence. Without a [unique identifier for each output](#unique-identifiers-for-outputs), `joinpsbts` can't tell a duplicate output apart from a second, identical one.
 
@@ -62,9 +62,11 @@ The new field types for distributed PSBT construction are as follows:
 
 BIP 174 lets a [Combiner](https://github.com/bitcoin/bips/blob/master/bip-0174.mediawiki#user-content-Combiner) resolve a key that has two different values by picking either one. That is safe when every PSBT shares the same unsigned transaction, because the worst outcome is an invalid signature. Once inputs and outputs can differ between copies, picking one value can change what the transaction spends or pays, and the result depends on the order in which copies were combined.
 
-A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid] The following sections define exceptions that keep these properties.
+A strict Combiner therefore MUST fail when the same key has conflicting values.[^conflict-ok] With this rule, the transaction effects of combining a set of PSBTs do not depend on the order or grouping of the combinations, or on whether a PSBT is combined more than once.[^consensus-valid]
 
-Moreover, a strict Combiner is no longer required to enforce that two PSBTs share a unique identifier. Instead, the strict Combiner must ensure that the two PSBTs share a `PSBT_GLOBAL_SESSION_ID` -- which is already enforced by the conflict rule above. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
+Moreover, a strict Combiner is no longer required to enforce that two PSBTs share a unique identifier. Instead, the strict Combiner MUST ensure that the two PSBTs share a `PSBT_GLOBAL_SESSION_ID` -- which is already enforced by the conflict rule above. Missing keys do not conflict however, so a strict Combiner MUST fail if either PSBT lacks `PSBT_GLOBAL_SESSION_ID`.[^missing-session-id]
+
+The following sections define exceptions that keep these properties.
 
 #### Combining PSBTs
 
@@ -77,9 +79,11 @@ When `PSBT_GLOBAL_TX_UNORDERED` is set, the input and output maps are not distin
 Inputs or outputs with identical unique identifiers are merged by combining their key-value pairs with the stricter, idempotent combination [defined above](#strict-combiner). After merging the inputs and outputs that appear in both PSBTs, the strict Combiner additionally keeps the ones that appear in only one of them.
 The strict Combiner MUST update `PSBT_GLOBAL_INPUT_COUNT` and `PSBT_GLOBAL_OUTPUT_COUNT` to reflect the counts of the combined input or output sets.
 
-The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable] `PSBT_GLOBAL_TX_MODIFIABLE` MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set.[^tx-modifiable-two]
+The strict Combiner MUST fail if the combined PSBTs differ in their input or output sets unless the corresponding `PSBT_GLOBAL_TX_MODIFIABLE` flag is set. If a set is unmodifiable, the strict Combiner can still combine differing fields associated with the same inputs and outputs.[^tx-modifiable]
 
-Unordered PSBTs MUST be [ordered](#ordering-inputs-and-outputs). [^shuffle]
+`PSBT_GLOBAL_TX_MODIFIABLE` MUST be present while `PSBT_GLOBAL_TX_UNORDERED` is set.[^tx-modifiable-two]
+
+Unordered PSBTs MUST be [ordered](#ordering-inputs-and-outputs) prior to reserialization. [^shuffle]
 
 #### Unique identifiers for inputs
 
@@ -99,7 +103,7 @@ For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SO
 
 `PSBT_GLOBAL_TX_UNORDERED` SHOULD NOT be cleared until every input and output has a sort key, explicit or derived, and the inputs and outputs have been sorted.
 
-At sorting time, every input and output MUST have a sort key defined. There are three possibilities:[^why-three] all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field. Key derivation is always infallible since `PSBT_GLOBAL_SESSION_ID` MUST be set.
+At sorting time, every input and output MUST have a sort key defined. There are three possibilities:[^why-three] all keys must be explicitly provided, some keys may be derived, or all keys must be derived, as determined by the `PSBT_GLOBAL_SORT_KEY_DERIVATION` field.
 
 | Explicit sort keys | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x00` | `PSBT_GLOBAL_SORT_KEY_DERIVATION` omitted | `PSBT_GLOBAL_SORT_KEY_DERIVATION=0x01` |
 | --- | --- | --- | --- |
@@ -113,7 +117,7 @@ If `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x00`, every input and output MU
 
 #### Derived sort keys
 
-If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input and output sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)). [^derived-sort-keys]
+If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, explicit sort keys MUST NOT be set and every sort key is derived (as [defined below](#derivation-rules)). [^derived-sort-keys]
 
 ##### Derivation rules
 
@@ -188,7 +192,7 @@ The tag keeps the identifier of an unordered PSBT distinct from the identifier o
 
 ### Divergence and SIGHASH flags
 
-Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL`, and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all] A strict Combiner MUST fail if the Has SIGHASH_SINGLE flag (bit 2) of `PSBT_GLOBAL_TX_MODIFIABLE` is set, or if any input carries a signature with any other sighash type.
+Signers MUST sign Taproot inputs with `SIGHASH_DEFAULT` and non-Taproot inputs with `SIGHASH_ALL`, and MUST fail if `PSBT_IN_SIGHASH_TYPE` specifies any other type.[^sighash-all] A strict Combiner MUST fail if the SIGHASH_SINGLE flag (bit 2) of `PSBT_GLOBAL_TX_MODIFIABLE` is set, or if any input carries a signature with any other sighash type.
 
 If a signer uses `SIGHASH_ANYONECANPAY`, `SIGHASH_NONE` or `SIGHASH_SINGLE`, the signature stays valid for a family of transactions that do not have the same effects. At minimum, this makes the transaction ID malleable, so the transaction cannot be used with any protocol that needs pre-signed descendant transactions.
 
