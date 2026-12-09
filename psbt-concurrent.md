@@ -49,14 +49,14 @@ The new field types for distributed PSBT construction are as follows:
 
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
-| Input Sort Key | `PSBT_IN_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 16 to 32 bytes, compared lexicographically to order inputs. |
+| Input Sort Key | `PSBT_IN_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 8 to 32 bytes, compared lexicographically to order inputs. |
 
 ### New per-output types
 
 | Name | `keytype` | `keydata` | `keydata` Description | `valuedata` | `valuedata` Description |
 | --- | --- | --- | --- | --- | --- |
 | Output Unique Identifier | `PSBT_OUT_UNIQUE_ID = TBD` | None | No key data | `<bytes unique identifier>` | 16 to 32 bytes. Universally unique identifier for output map identity under unordered output semantics. |
-| Output Sort Key | `PSBT_OUT_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 16 to 32 bytes, compared lexicographically to order outputs. |
+| Output Sort Key | `PSBT_OUT_SORT_KEY = TBD` | None | No key data | `<bytes sort key>` | 8 to 32 bytes, compared lexicographically to order outputs. |
 
 ### Strict Combiner
 
@@ -95,7 +95,7 @@ This ensures that repeated addition of the same output is idempotent, and that i
 
 Clearing the `PSBT_GLOBAL_TX_UNORDERED` field fixes the order of the inputs and outputs. Due to `joinpsbts`'s shuffling requirement and the unpredictability of a concurrent setting, the given order will in general not be consistent across replicas, resulting in diverging unsigned transactions.
 
-For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and derived sort keys for inputs and outputs. Every sort key MUST be 16 to 32 bytes. Inputs and outputs are sorted by comparing their sort keys lexicographically as byte strings, with a key that is a prefix of another sorting first. Sort keys MUST be unique among the inputs and among the outputs.
+For consistent ordering, we define explicit (`PSBT_IN_SORT_KEY` and `PSBT_OUT_SORT_KEY`) and derived sort keys for inputs and outputs. Inputs and outputs are sorted by comparing their sort keys lexicographically as byte strings, with a key that is a prefix of another sorting first. Sort keys MUST be unique among the inputs and among the outputs.
 
 `PSBT_GLOBAL_TX_UNORDERED` SHOULD NOT be cleared until every input and output has a sort key, explicit or derived, and the inputs and outputs have been sorted.
 
