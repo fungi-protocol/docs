@@ -117,14 +117,39 @@ If the global field `PSBT_GLOBAL_SORT_KEY_DERIVATION` is set to `0x01`, input an
 
 ##### Derivation rules
 
-// TODO: the tags here have diverged from the ones in the unique identifier section. Would it be more readable to use the same python syntax and conventions?
+The input sort key MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTDerivedSorting`, of the concatenation of:
 
-Sort keys are derived as:
+1. the field commitment of `PSBT_GLOBAL_SESSION_ID`
+2. the field commitment of `PSBT_IN_PREVIOUS_TXID` and `PSBT_IN_OUTPUT_INDEX`
 
-- `PSBT_IN_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_IN_PREVIOUS_TXID || PSBT_IN_OUTPUT_INDEX)`
-- `PSBT_OUT_SORT_KEY` as `H_s(H_ssid(PSBT_GLOBAL_SESSION_ID) || PSBT_OUT_UNIQUE_ID)`
+The output sort key MUST be computed as a BIP 340-style tagged hash, with the tag `ConcurrentPSBTDerivedSorting`, of the concatenation of:
 
-where `H_s` is a BIP 340-style tagged hash, with the tag being `ConcurrentPSBTDerivedSorting` and `H_ssid` with a tag of `ConcurrentPSBTSessionID`.
+1. the field commitment of `PSBT_GLOBAL_SESSION_ID`
+2. the field commitment of `PSBT_OUT_UNIQUE_ID`
+
+```python
+bip_name = "BIP-???? (concurrent PSBTs) version 1"
+fields_tag = tagged_hash(bip_name, "PSBT field commitment")
+
+session_id_tag = tagged_hash(fields_tag, "PSBT_GLOBAL_SESSION_ID")
+output_id_tag = tagged_hash(fields_tag, "PSBT_OUT_UNIQUE_ID")
+input_id_tag = tagged_hash(fields_tag, "PSBT_IN_PREVIOUS_TXID" + "PSBT_IN_OUTPUT_INDEX")
+
+def output_sort_key(session_id, output_id):
+    return tagged_hash(
+        "ConcurrentPSBTDerivedSorting",
+        tagged_hash(session_id_tag, session_id)
+        + tagged_hash(output_id_tag, output_id)
+    )
+
+def input_sort_key(session_id, previous_txid: bytes, output_index: int):
+    return tagged_hash(
+        "ConcurrentPSBTDerivedSorting",
+        tagged_hash(session_id_tag, session_id)
+        + tagged_hash(input_id_tag, previous_txid + output_index.to_bytes(4, "little"))
+    )
+
+```
 
 #### Mixed
 
