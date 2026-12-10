@@ -14,11 +14,13 @@
       ];
 
       imports = [
+        ./nix/math-speech.nix
         ./nix/mermaid.nix
         ./nix/preprocessors.nix
         ./nix/site.nix
         ./nix/devshell.nix
         ./nix/spellcheck.nix
+        ./nix/tts.nix
         ./nix/apps/validate-commits
       ];
     };

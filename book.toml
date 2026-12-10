@@ -14,11 +14,21 @@ after = ["links"]
 command = "python3 contrib/mermaid_ssr.py"
 after = ["links", "graphviz"]
 
+# With MathML, which screen readers read, and each formula's TeX in the
+# value of a <data class="katex-src"> around it, which contrib/tts.py reads
+# aloud. The TeX in MathML's annotation is not that: markdown parses it, and
+# drops the backslash before punctuation, as in \{.
 [preprocessor.katex]
 command = "mdbook-katex"
 after = ["links"]
+# mdbook-graphviz re-serializes the markdown, escaping the TeX source.
+before = ["graphviz"]
+output = "htmlAndMathml"
+include-src = true
+macros = "src/macros.txt"
 
 [output.html]
-additional-css = ["theme/diagrams.css"]
+additional-css = ["theme/diagrams.css", "theme/narration.css"]
+additional-js = ["theme/narration.js"]
 git-repository-url = "https://github.com/fungi-protocol/docs"
 site-url = "/docs/"

@@ -1,7 +1,9 @@
+import json
 import re
 
 import book
 import pytest
+from hypothesis import given, settings, strategies as st
 
 INDEX = """---
 okf_version: "0.2"
@@ -133,6 +135,68 @@ def test_assembly_skips_reserved_files_at_any_level(tmp_path):
         "SUMMARY.md",
         "contents.md",
     ]
+
+
+def test_pages_are_those_mdbook_renders_from_the_chapters(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "a").mkdir(parents=True)
+    (root / "docs" / "b").mkdir()
+    chapter = "---\ntype: Chapter\nstatus: stable\n---\n"
+    for name in ("one.md", "a/README.md", "b/readme.md", "b/two.md"):
+        (root / "docs" / name).write_text(chapter)
+    for name in ("index.md", "log.md", "a/index.md", "b/log.md"):
+        (root / "docs" / name).write_text("# Reserved\n")
+    (root / "docs" / "README.md").write_text("---\ntype: Readme\nstatus: stable\n---\n")
+    assert book.pages(root) == ["index.html", "a/index.html", "b/index.html", "b/two.html", "one.html"]
+
+
+def test_pages_reject_two_readmes_in_one_directory(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "a").mkdir(parents=True)
+    for name in ("a/README.md", "a/readme.md"):
+        (root / "docs" / name).write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    with pytest.raises(ValueError, match=r"^a/README\.md, a/readme\.md: all render a/index\.html$"):
+        book.pages(root)
+
+
+# Chapter paths, among them every name book.py reserves, generates or
+# renders as an index, in more than one case. Unique without case, as two
+# such files are one on a case-insensitive filesystem.
+PATHS = st.lists(
+    st.builds(
+        "{}{}.md".format,
+        st.sampled_from(["", "a/"]),
+        st.sampled_from(["one", "README", "readme", "SUMMARY", "summary", "contents", "Contents", "log"]),
+    ),
+    unique_by=str.casefold,
+)
+
+
+@settings(deadline=None)
+@given(PATHS)
+def test_pages_are_the_pages_assembly_writes(tmp_path_factory, paths):
+    root = tmp_path_factory.mktemp("root")
+    (root / "docs" / "a").mkdir(parents=True)
+    (root / "README.md").write_text("# Intro\n")
+    for path in paths:
+        (root / "docs" / path).write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    try:
+        names = book.chapters(root / "docs")
+    except ValueError:
+        names = None
+    entries = "".join(f"* [Title]({name})\n" for name in names or ())
+    (root / "docs" / "index.md").write_text(f"# Part\n\n{entries}")
+    if names is None:
+        with pytest.raises(ValueError):
+            book.assemble(root)
+        return
+    pages = book.pages(root)
+    book.assemble(root)
+    written = [p.relative_to(root / "src").as_posix() for p in (root / "src").rglob("*.md")]
+    assert len(set(pages)) == len(pages)
+    assert sorted(pages) == sorted(
+        book.rendered(name) for name in written if name not in ("SUMMARY.md", book.CONTENTS)
+    )
 
 
 def test_assembly_checks_the_readme_it_skips(tmp_path):
@@ -286,3 +350,80 @@ def test_assembly_ignores_itself_when_the_copy_fails(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         book.assemble(root)
     assert (out / ".gitignore").read_text() == "*\n"
+
+
+def chapter_root(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "sub").mkdir(parents=True)
+    (root / "README.md").write_text("# Intro\n\nSee [one](docs/one.md).\n")
+    (root / "docs" / "index.md").write_text(INDEX)
+    (root / "docs" / "one.md").write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    (root / "docs" / "sub" / "two.md").write_text(
+        "---\ntype: Chapter\nstatus: stable\n---\n"
+    )
+    return root
+
+
+def test_katex_macros_are_the_displays_one_per_line():
+    notation = {
+        "covers": {"display": r"\mathrel{\sqsubseteq_{#1}}", "reading": r"\text{covers}\ #1"},
+        "brick": {"display": r"\square", "reading": r"\text{brick}"},
+    }
+    assert book.katex_macros(notation) == "\\brick:\\square\n\\covers:\\mathrel{\\sqsubseteq_{#1}}\n"
+
+
+def test_assembly_writes_the_notation_for_katex(tmp_path):
+    root = chapter_root(tmp_path)
+    (root / "notation.json").write_text(
+        '{"covers": {"display": "\\\\sqsubseteq", "reading": "x"}}'
+    )
+    book.assemble(root)
+    assert (root / "src" / "macros.txt").read_text() == "\\covers:\\sqsubseteq\n"
+
+
+def test_assembly_without_notation_writes_empty_macros(tmp_path):
+    root = chapter_root(tmp_path)
+    book.assemble(root)
+    assert (root / "src" / "macros.txt").read_text() == ""
+
+
+def readings_page(readings):
+    # JSON is YAML, which keeps the TeX and newlines in the values exact.
+    fields = f"type: Chapter\nstatus: stable\nreadings: {json.dumps(readings)}"
+    return f"---\n{fields}\n---\n\n# One\n"
+
+
+def test_check_accepts_readings():
+    book.check(
+        "one.md",
+        "---\ntype: Chapter\nstatus: stable\n"
+        "readings: {oplus: '\\mathbin{\\text{xor}}', '|': '\\mathbin{\\text{concatenated with}}'}\n"
+        "---\n\n# One\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "readings, error",
+    [
+        ("x", "readings must map commands to readings"),
+        ({"op-lus": "x"}, "readings: op-lus: not a command name"),
+        ({"oplus": 1}, "readings: oplus: needs a reading"),
+    ],
+)
+def test_check_rejects_readings(readings, error):
+    with pytest.raises(ValueError, match=re.escape(f"one.md: {error}")):
+        book.check("one.md", readings_page(readings))
+
+
+def test_assembly_embeds_the_readings(tmp_path):
+    root = chapter_root(tmp_path)
+    (root / "docs" / "one.md").write_text(readings_page({"oplus": r"\mathbin{\text{xor}}"}))
+    (root / "docs" / "sub" / "two.md").write_text(
+        "---\ntype: Chapter\nstatus: stable\n---\n\n# Two\n"
+    )
+    book.assemble(root)
+    assert (root / "src" / "one.md").read_text() == (
+        '<div hidden data-readings="{&quot;oplus&quot;: '
+        '&quot;\\\\mathbin{\\\\text{xor}}&quot;}"></div>\n\n# One\n'
+    )
+    assert (root / "src" / "sub" / "two.md").read_text() == "# Two\n"
