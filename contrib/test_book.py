@@ -1,3 +1,4 @@
+import json
 import re
 
 import book
@@ -349,3 +350,38 @@ def test_assembly_ignores_itself_when_the_copy_fails(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         book.assemble(root)
     assert (out / ".gitignore").read_text() == "*\n"
+
+
+def chapter_root(tmp_path):
+    root = tmp_path / "root"
+    (root / "docs" / "sub").mkdir(parents=True)
+    (root / "README.md").write_text("# Intro\n\nSee [one](docs/one.md).\n")
+    (root / "docs" / "index.md").write_text(INDEX)
+    (root / "docs" / "one.md").write_text("---\ntype: Chapter\nstatus: stable\n---\n")
+    (root / "docs" / "sub" / "two.md").write_text(
+        "---\ntype: Chapter\nstatus: stable\n---\n"
+    )
+    return root
+
+
+def test_katex_macros_are_the_displays_one_per_line():
+    notation = {
+        "covers": {"display": r"\mathrel{\sqsubseteq_{#1}}", "reading": r"\text{covers}\ #1"},
+        "brick": {"display": r"\square", "reading": r"\text{brick}"},
+    }
+    assert book.katex_macros(notation) == "\\brick:\\square\n\\covers:\\mathrel{\\sqsubseteq_{#1}}\n"
+
+
+def test_assembly_writes_the_notation_for_katex(tmp_path):
+    root = chapter_root(tmp_path)
+    (root / "notation.json").write_text(
+        '{"covers": {"display": "\\\\sqsubseteq", "reading": "x"}}'
+    )
+    book.assemble(root)
+    assert (root / "src" / "macros.txt").read_text() == "\\covers:\\sqsubseteq\n"
+
+
+def test_assembly_without_notation_writes_empty_macros(tmp_path):
+    root = chapter_root(tmp_path)
+    book.assemble(root)
+    assert (root / "src" / "macros.txt").read_text() == ""

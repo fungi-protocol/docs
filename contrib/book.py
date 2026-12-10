@@ -7,7 +7,9 @@ without their descriptions, so an entry must name a chapter, by a path
 relative to docs/, and every chapter must have an entry. The README is
 the introduction, and the index, with its descriptions, is the contents
 page. Frontmatter is checked and then dropped, as mdbook would render it
-as text. The bundle's other files are copied as they are.
+as text. The bundle's other files are copied as they are. notation.json
+gives mdbook-katex the displays of the book's own commands, in
+src/macros.txt.
 
     python3 book.py ROOT
 
@@ -30,6 +32,11 @@ DOCS = "docs"
 # As set in book.toml.
 SRC = "src"
 CONTENTS = "contents.md"
+# Declares the book's own TeX commands, each with a display and a reading.
+NOTATION = "notation.json"
+# As set in book.toml, for mdbook-katex.
+MACROS = "macros.txt"
+COMMAND = re.compile(r"[A-Za-z]+")
 GENERATED = ("README.md", "SUMMARY.md", CONTENTS)
 STATUSES = ("draft", "stable", "deprecated")
 RESERVED = ("index.md", "log.md")
@@ -144,11 +151,32 @@ def pages(root):
     return ["index.html"] + sorted(rendered(name) for name in chapters(root / DOCS))
 
 
+def katex_macros(notation):
+    """The displays of the commands in `notation`, as mdbook-katex reads
+    them: a line `\\name:display` each, sorted by name."""
+    if not isinstance(notation, dict):
+        raise ValueError("notation.json must map command names to entries")
+    lines = []
+    for name, entry in sorted(notation.items()):
+        if not COMMAND.fullmatch(name):
+            raise ValueError(f"{name}: not a command name")
+        fields = ("display", "reading")
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(k), str) for k in fields):
+            raise ValueError(f"{name}: needs a display and a reading")
+        # mdbook-katex reads one command per line.
+        if any(c in entry[k] for k in fields for c in "\r\n"):
+            raise ValueError(f"{name}: needs a display and a reading on one line")
+        lines.append(f"\\{name}:{entry['display']}\n")
+    return "".join(lines)
+
+
 def assemble(root):
     docs, out = root / DOCS, root / SRC
     index = (docs / "index.md").read_text()
     pages = chapters(docs)
+    notation = root / NOTATION
     generated = {
+        MACROS: katex_macros(json.loads(notation.read_text()) if notation.exists() else {}),
         "README.md": re.sub(r"(?<=\]\()docs/", "", (root / "README.md").read_text()),
         "SUMMARY.md": summary(index, pages),
         CONTENTS: contents(index),

@@ -6,6 +6,7 @@ bigr
 binom
 boldsymbol
 cacheprovider
+cancelto
 capfd
 charrefs
 coloneqq
@@ -32,6 +33,7 @@ lzanini
 mathbin
 mathit
 MathML
+mathrel
 mathrm
 mdBook
 misaki
@@ -43,6 +45,7 @@ nixpkgs
 notin
 nsubseteq
 nums
+oplus
 pkgs
 pointerdown
 pointerup
@@ -65,5 +68,6 @@ timeupdate
 toplevel
 unfetched
 valuetext
+varepsilon
 varnothing
 viewbox

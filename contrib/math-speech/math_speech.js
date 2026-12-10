@@ -7,8 +7,22 @@
 // by their glyph and of the few commands KaTeX has and MathJax lacks that
 // the book uses; a formula with any other command MathJax lacks fails. In
 // "words", it holds fixes to ClearSpeak's words, which never touch text, as
-// of \text, which is read as the page shows it. mdbook-katex takes no macros
-// file in book.toml; if it gets one, load it here under these.
+// of \text, which is read as the page shows it. notation.json holds
+// the commands the book defines, read here by their readings and displayed by
+// mdbook-katex through book.py.
+//
+// With --check, read no formulas and report each command in notation.json
+// that:
+// - has a name other than letters;
+// - is not an object with a display and a reading, each a string on one
+//   line;
+// - redefines a standard command, of MathJax or of KaTeX;
+// - fails, called with its arguments: its display in KaTeX, given the other
+//   displays, or its reading in MathJax, given the standard commands and the
+//   other readings. Only KaTeX converts a display, and speech converts only
+//   readings;
+// - has a reading that leaves out an argument its display takes.
+const fs = require('fs');
 const { mathjax } = require('mathjax-full/js/mathjax.js');
 const { TeX } = require('mathjax-full/js/input/tex.js');
 require('mathjax-full/js/input/tex/base/BaseConfiguration.js');
@@ -21,29 +35,74 @@ require('mathjax-full/js/input/tex/mathtools/MathtoolsConfiguration.js');
 require('mathjax-full/js/input/tex/color/ColorConfiguration.js');
 require('mathjax-full/js/input/tex/mhchem/MhchemConfiguration.js');
 require('mathjax-full/js/input/tex/textmacros/TextMacrosConfiguration.js');
+const KaTeX = require('katex');
+// mdbook-katex loads mhchem too.
+require('katex/contrib/mhchem');
 const { liteAdaptor } = require('mathjax-full/js/adaptors/liteAdaptor.js');
 const { RegisterHTMLHandler } = require('mathjax-full/js/handlers/html.js');
 const { SerializedMmlVisitor } = require('mathjax-full/js/core/MmlTree/SerializedMmlVisitor.js');
 const { STATE } = require('mathjax-full/js/core/MathItem.js');
 const sre = require('speech-rule-engine');
 const readings = require('./readings.json');
+const notation = process.env.NOTATION ? JSON.parse(fs.readFileSync(process.env.NOTATION, 'utf8')) : {};
 
 const packages = ['base', 'ams', 'newcommand', 'configmacros', 'boldsymbol', 'cancel', 'mathtools', 'color',
   'mhchem', 'textmacros'];
 const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 
-const words = readings.words.map(([re, to]) => [new RegExp(re, 'g'), to]);
+// A display's argument count, as KaTeX counts it (MacroExpander.js): the
+// highest #k of #1, #2, ... in turn, a \# included, once ## is taken out.
+function arity(display) {
+  const body = display.replaceAll('##', '');
+  let n = 0;
+  while (body.includes(`#${n + 1}`)) n += 1;
+  return n;
+}
 
-const doc = mathjax.document('', {
-  InputJax: new TeX({
-    packages,
-    macros: readings.macros,
-    // An unknown macro fails the build rather than being read as an error.
-    formatError: (_, err) => { throw err; },
-  }),
-});
+const words = readings.words.map(([re, to]) => [new RegExp(re, 'g'), to]);
+const standard = readings.macros;
+
+// Why an entry of notation.json is not notation, or null.
+function malformed(name, entry) {
+  // TeX reads a command's name as letters only.
+  if (!/^[A-Za-z]+$/.test(name)) return `\\${name}: not a command name`;
+  const { display, reading } = entry ?? {};
+  if (typeof entry !== 'object' || typeof display !== 'string' || typeof reading !== 'string') {
+    return `\\${name}: needs a display and a reading`;
+  }
+  // mdbook-katex reads one command per line.
+  if (/[\r\n]/.test(display + reading)) return `\\${name}: needs a display and a reading on one line`;
+  return null;
+}
+const mapping = typeof notation === 'object' && notation !== null && !Array.isArray(notation);
+const malformations = mapping
+  ? Object.entries(notation).map(([name, entry]) => malformed(name, entry)).filter(Boolean)
+  : ['notation.json must map command names to entries'];
+const entries = mapping ? Object.entries(notation).filter(([name, entry]) => !malformed(name, entry)) : [];
+
+// The entries' readings as MathJax macros.
+const declared = Object.fromEntries(entries.map(([name, { display, reading }]) => {
+  const n = arity(display);
+  return [name, n ? [reading, n] : reading];
+}));
+
+// The macros that formulas are read with.
+const macros = { ...standard, ...declared };
+
+function texDocument(macros) {
+  return mathjax.document('', {
+    InputJax: new TeX({
+      packages,
+      macros,
+      // An unknown macro fails the build rather than being read as an error.
+      formatError: (_, err) => { throw err; },
+    }),
+  });
+}
 const visitor = new SerializedMmlVisitor();
+// Every conversion here, the narration's and the checks', stops at MathML.
+const CONVERT = { display: false, end: STATE.CONVERT };
 
 // The punctuation that may end a sentence, as a lone <mo> or <mtext>.
 const PUNCTUATION = [',', '.', ';', ':'];
@@ -136,8 +195,8 @@ const putBack = (speech, held) => [...speech]
 const UNREAD = ['normal', 'italic', 'sans-serif', 'monospace'];
 
 // Return the formula's MathML, the punctuation that ends it, and its texts.
-function mathml(tex) {
-  const math = doc.convert(tex, { display: false, end: STATE.CONVERT });
+function mathml(doc, tex) {
+  const math = doc.convert(tex, CONVERT);
   const after = trailing(math.childNodes[0]);
   const held = holdText(math);
   math.walkTree((node) => {
@@ -170,13 +229,83 @@ function plain(ssml) {
 
 // The reading of a formula: ClearSpeak's words, fixed by `words`, with its
 // texts put back.
-function speak(tex) {
-  const { xml, after, held } = mathml(tex);
+function speak(doc, tex) {
+  const { xml, after, held } = mathml(doc, tex);
   const said = words.reduce((s, [re, to]) => s.replace(re, to), plain(sre.toSpeech(xml)));
   return { speech: putBack(said, held).split(/\s+/).filter(Boolean).join(' '), after };
 }
 
+// The error f throws, or null.
+function errorOf(f) {
+  try {
+    f();
+    return null;
+  } catch (err) {
+    return err;
+  }
+}
+
+// The error MathJax gives converting tex with macros, or null.
+const mathJaxError = (macros, tex) => errorOf(() => texDocument(macros).convert(tex, CONVERT));
+
+// The error KaTeX gives rendering tex with macros, or null.
+const katexError = (macros, tex) => errorOf(() => katexHtml(macros, tex));
+
+// The HTML KaTeX renders tex as, with macros. KaTeX's macros are named with
+// their backslash, and \gdef adds to them, so each call gets its own.
+const katexHtml = (macros, tex) => KaTeX.renderToString(tex, {
+  throwOnError: true,
+  output: 'html',
+  macros: Object.fromEntries(Object.entries(macros).map(([name, display]) => [`\\${name}`, display])),
+});
+
+// The texts of a MathML tree.
+function texts(math) {
+  const out = [];
+  math.walkTree((node) => { if (node.isToken) out.push(node.getText()); });
+  return out.join('');
+}
+
+// Print one line per problem in notation.json and exit 1 if there is any.
+// Each command is called with an argument that is a mark, as @1@, for each
+// parameter of its display, so a display or reading that leaves one out
+// lacks its mark.
+function check() {
+  const displays = Object.fromEntries(entries.map(([name, { display }]) => [name, display]));
+  const problems = [...malformations];
+  for (const [name, { display }] of entries) {
+    // A command that exists may fail alone, as \frac does for its missing
+    // arguments.
+    if (mathJaxError(standard, `\\${name}`)?.id !== 'UndefinedControlSequence'
+        || !katexError({}, `\\${name}`)?.message.includes('Undefined control sequence')) {
+      problems.push(`\\${name} redefines a standard command`);
+    }
+    const marks = Array.from({ length: arity(display) }, (_, k) => `@${k + 1}@`);
+    const call = `\\${name}${marks.map((m) => `{\\text{${m}}}`).join('')}`;
+    for (const [part, shown] of [
+      ['display', () => katexHtml(displays, call)],
+      ['reading', () => texts(texDocument({ ...standard, ...declared })
+        .convert(call, CONVERT))],
+    ]) {
+      try {
+        const out = shown();
+        marks.forEach((m, k) => {
+          if (!out.includes(m)) problems.push(`\\${name}: the ${part} leaves out #${k + 1}`);
+        });
+      } catch (err) {
+        problems.push(`\\${name}: the ${part}: ${err.message}`);
+      }
+    }
+  }
+  for (const problem of problems) console.error(problem);
+  process.exit(problems.length ? 1 : 0);
+}
+
+if (process.argv[2] === '--check') check();
+
 (async () => {
+  if (malformations.length) throw new Error(malformations.join('\n'));
+  const doc = texDocument(macros);
   await sre.setupEngine({
     locale: 'en', domain: 'clearspeak', modality: 'speech',
     style: 'Exponent_AfterPower:Matrix_Combinatoric', markup: 'ssml',
@@ -184,6 +313,6 @@ function speak(tex) {
   await sre.engineReady();
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
-  const out = JSON.parse(input).map((tex) => speak(tex));
+  const out = JSON.parse(input).map((tex) => speak(doc, tex));
   process.stdout.write(JSON.stringify(out));
 })().catch((err) => { console.error(err.message); process.exit(1); });

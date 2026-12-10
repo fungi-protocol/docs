@@ -28,6 +28,7 @@
           ../README.md
           ../book.toml
           ../docs
+          ../notation.json
           ../theme
           ../contrib/book.py
           ../contrib/mermaid_ssr.py

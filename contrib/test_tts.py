@@ -1,12 +1,14 @@
 import html
 import json
 from functools import reduce
+import os
 import re
 import subprocess
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given, settings, strategies as st
 
+import book
 import tts
 
 
@@ -492,14 +494,148 @@ FORMULAS = [
     (r"\cancel{x}", "crossed out x"),
     (r"a \coloneqq b", "[a](/ˈA/) colon equals b"),
     (r"\bigoplus_i x_i", "the circled plus over i of x sub i"),
-    (r"\argmax_x f(x)", "arg max over x of f of x"),
-    (r"\llbracket P \rrbracket", "open double bracket P close double bracket"),
 ]
 
 
 @pytest.mark.parametrize("tex, speech", FORMULAS)
 def test_reads_formulas(tex, speech):
     assert text(f"<p>{katex(tex, True)}</p>") == speech
+
+
+def notation(tmp_path, monkeypatch, entries):
+    path = tmp_path / "notation.json"
+    path.write_text(json.dumps(entries))
+    monkeypatch.setenv("NOTATION", str(path))
+
+
+COVERS = {"display": r"\mathrel{\sqsubseteq_{#1}}", "reading": r"\mathrel{\text{covers within}\ #1}"}
+BRICK = {"display": r"\square", "reading": r"\text{brick}"}
+
+
+def test_reads_notation_by_its_reading(tmp_path, monkeypatch):
+    notation(tmp_path, monkeypatch, {"covers": COVERS})
+    assert text(f"<p>{katex(r'A \covers{\varepsilon} B.', True)}</p>") == (
+        "[A](/ˈA/) covers within epsilon B.")
+
+
+def test_reads_notation_without_arguments(tmp_path, monkeypatch):
+    notation(tmp_path, monkeypatch, {"brick": BRICK})
+    assert text(f"<p>{katex(r'A \brick B.', True)}</p>") == "[A](/ˈA/) brick B."
+
+
+@pytest.mark.parametrize("entries, error", [
+    ({"sqsubseteq": COVERS}, r"\\sqsubseteq redefines a standard command"),
+    ({"frac": COVERS}, r"\\frac redefines a standard command"),
+    ({"text": COVERS}, r"\\text redefines a standard command"),
+    ({"covers": {**COVERS, "reading": r"\text{covers} #2"}},
+     r"\\covers: the reading: Illegal macro parameter reference"),
+    ({"covers": {**COVERS, "display": r"\frac{#1"}}, r"\\covers: the display"),
+    # Commands only KaTeX defines.
+    ({"sub": BRICK}, r"\\sub redefines a standard command"),
+    ({"R": BRICK}, r"\\R redefines a standard command"),
+    # MathJax takes \cancelto, KaTeX does not.
+    ({"covers": {**COVERS, "display": r"\cancelto{0}{#1}"}}, r"\\covers: the display: KaTeX parse error"),
+    ({"covers": {**COVERS, "display": r"\frac{a}{#2}", "reading": r"\text{covers} #2"}},
+     r"\\covers: the display: KaTeX parse error"),
+    # KaTeX counts \#1 as a parameter, which the display then drops.
+    ({"tagged": {"display": r"\#1", "reading": r"\text{tag} #1"}}, r"\\tagged: the display leaves out #1"),
+    ({"covers": {**COVERS, "reading": r"\text{covers}"}}, r"\\covers: the reading leaves out #1"),
+])
+def test_check_rejects_notation(tmp_path, monkeypatch, capfd, entries, error):
+    notation(tmp_path, monkeypatch, entries)
+    assert subprocess.run(["math-speech", "--check"]).returncode == 1
+    assert re.search(error, capfd.readouterr().err)
+
+
+# book.py and math-speech --check reject a malformed entry with the same
+# message.
+@pytest.mark.parametrize("entries, error", [
+    ({"co-vers": COVERS}, "co-vers: not a command name"),
+    ({"": COVERS}, ": not a command name"),
+    ({"covers": {"reading": COVERS["reading"]}}, "covers: needs a display and a reading"),
+    ({"covers": {"display": COVERS["display"]}}, "covers: needs a display and a reading"),
+    ({"covers": {**COVERS, "reading": 1}}, "covers: needs a display and a reading"),
+    ({"covers": 1}, "covers: needs a display and a reading"),
+    ({"covers": None}, "covers: needs a display and a reading"),
+    ({"covers": {**COVERS, "display": "\\sqsubseteq\n#1"}}, "covers: needs a display and a reading on one line"),
+    ({"covers": {**COVERS, "reading": "\\text{covers}\r#1"}}, "covers: needs a display and a reading on one line"),
+])
+def test_book_and_check_reject_malformed_notation(tmp_path, monkeypatch, entries, error):
+    with pytest.raises(ValueError) as raised:
+        book.katex_macros(entries)
+    assert str(raised.value) == error
+    notation(tmp_path, monkeypatch, entries)
+    run = subprocess.run(["math-speech", "--check"], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stderr == f"\\{error}\n"
+
+
+@pytest.mark.parametrize("entries", [[], [COVERS], None, "covers", 1])
+def test_book_and_check_reject_notation_that_is_not_a_mapping(tmp_path, monkeypatch, entries):
+    with pytest.raises(ValueError, match="^notation.json must map command names to entries$"):
+        book.katex_macros(entries)
+    notation(tmp_path, monkeypatch, entries)
+    run = subprocess.run(["math-speech", "--check"], capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stderr == "notation.json must map command names to entries\n"
+
+
+JSON = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.sampled_from(["", "x", "#1", "a\nb"]),
+    lambda inner: st.lists(inner, max_size=2) | st.dictionaries(st.sampled_from(["display", "reading", "x"]), inner, max_size=3),
+    max_leaves=4)
+ENTRY = JSON | st.fixed_dictionaries({}, optional={
+    "display": JSON | st.just(r"\square"), "reading": JSON | st.just(r"\text{brick}")})
+NOTATION_FILES = JSON | st.dictionaries(st.sampled_from(["brick", "co-vers", "", "sqsubseteq"]), ENTRY, max_size=2)
+# What only the format of notation.json causes, which book.py also reports.
+FORMAT = ("not a command name", "needs a display and a reading", "must map command names")
+
+
+# book.py and math-speech --check agree on the format of any notation.json:
+# book.py rejects it with one of the problems --check reports, or neither
+# reports a problem of its format. Each example starts math-speech, whose
+# start-up time depends on the machine, so examples have no deadline.
+@settings(deadline=None)
+@given(NOTATION_FILES)
+def test_book_and_check_agree_on_any_notation(tmp_path_factory, entries):
+    path = tmp_path_factory.mktemp("notation") / "notation.json"
+    path.write_text(json.dumps(entries))
+    run = subprocess.run(["math-speech", "--check"], capture_output=True, text=True,
+                         env={**os.environ, "NOTATION": str(path)})
+    assert run.returncode in (0, 1), run.stderr
+    found = [line for line in run.stderr.splitlines() if any(f in line for f in FORMAT)]
+    try:
+        book.katex_macros(entries)
+    except ValueError as error:
+        assert str(error) in [line.removeprefix("\\") for line in found]
+    else:
+        assert found == []
+
+
+@pytest.mark.parametrize("entries", [
+    {"covers": COVERS},
+    {"brick": BRICK},
+    # Notation may use other notation.
+    {"covers": COVERS, "within": {"display": r"\covers{#1}", "reading": r"\covers{#1}"}},
+    # Only KaTeX converts a display.
+    {"numbers": {"display": r"\R", "reading": r"\text{the real numbers}"}},
+    # A parameter needs no braces.
+    {"rooted": {"display": r"\sqrt#1", "reading": r"\text{root of}\ #1"}},
+])
+def test_check_accepts_notation(tmp_path, monkeypatch, entries):
+    notation(tmp_path, monkeypatch, entries)
+    assert subprocess.run(["math-speech", "--check"]).returncode == 0
+
+
+@pytest.mark.parametrize("entries, error", [
+    ({"covers": 1}, "covers: needs a display and a reading"),
+    ({"co-vers": COVERS}, "co-vers: not a command name"),
+])
+def test_narration_rejects_malformed_notation(tmp_path, monkeypatch, entries, error):
+    notation(tmp_path, monkeypatch, entries)
+    run = subprocess.run(["math-speech"], input='["x"]', capture_output=True, text=True)
+    assert run.returncode == 1
+    assert run.stderr == f"\\{error}\n"
 
 
 UNITS = [

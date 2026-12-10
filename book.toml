@@ -25,6 +25,7 @@ after = ["links"]
 before = ["graphviz"]
 output = "htmlAndMathml"
 include-src = true
+macros = "src/macros.txt"
 
 [output.html]
 additional-css = ["theme/diagrams.css", "theme/narration.css"]
