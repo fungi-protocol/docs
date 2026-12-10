@@ -14,11 +14,13 @@ after = ["links"]
 command = "python3 contrib/mermaid_ssr.py"
 after = ["links", "graphviz"]
 
+# With MathML, which screen readers read.
 [preprocessor.katex]
 command = "mdbook-katex"
 after = ["links"]
 # mdbook-graphviz re-serializes the markdown, escaping the TeX source.
 before = ["graphviz"]
+output = "htmlAndMathml"
 
 [output.html]
 additional-css = ["theme/diagrams.css"]

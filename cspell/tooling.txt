@@ -11,6 +11,7 @@ fontconfig
 Graphviz
 KaTeX
 lzanini
+MathML
 mdBook
 mmdc
 NixOS
