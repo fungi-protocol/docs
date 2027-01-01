@@ -26,7 +26,7 @@ jobs:
       - name: Fetch validation history
         run: bash .github/scripts/fetch-validation-history.sh "$BASE_SHA"
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - uses: Mic92/hestia@dfed9ced335d28978ba74e513939a10db1f71025 # v3.1.0
+      - uses: Mic92/hestia@3810628b712e04690a9b526954d6036ed3240410 # v3.2.0
         with:
           # Do not upload paths that cache.nixos.org already serves.
           upstream-cache-filter: true
